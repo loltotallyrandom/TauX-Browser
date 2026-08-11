@@ -1,0 +1,1387 @@
+<!DOCTYPE html>
+<!--
+    chrome.html - Phase 1 of the chrome/content webview separation.
+
+    This is CHROME_JS lifted verbatim out of lib.rs's Rust source (it was a
+    `const CHROME_JS: &str = r#"..."#;` string constant, injected into every
+    content webview via .initialization_script()). The JS below is BYTE-FOR-
+    BYTE unchanged from that constant - same self-invoking qbInit() IIFE,
+    same shadow-DOM-overlay approach, same everything.
+
+    NOTHING IS WIRED UP YET. This file isn't loaded by anything - lib.rs
+    still injects the original CHROME_JS constant into content webviews
+    exactly as before, so behavior is unchanged right now. This file exists
+    purely so the chrome UI's source can be reviewed/diffed on its own
+    before Phase 2 (giving it a real persistent webview instead of an
+    injected overlay) touches how or where it actually runs.
+
+    Next steps (not yet done):
+      Phase 2: create a real, separate Webview loading this file, instead
+               of injecting this JS into content webviews.
+      Phase 3: remove the CHROME_JS injection from content webviews'
+               initialization_script, resize content webviews to start
+               below this chrome strip instead of at y:0.
+      Phase 4: sidebars resize the content webview rather than overlaying
+               it, since a separate webview can't do transparent
+               click-through the way a same-document shadow-DOM overlay can.
+      Phase 5: window resize / fullscreen / resize-handle edge cases.
+-->
+<html>
+<head>
+<meta charset="UTF-8">
+</head>
+<body>
+<script>
+(function qbInit() {
+
+if (!window.__TAURI__ || !window.__TAURI__.core) {
+  setTimeout(qbInit, 50);
+  return;
+}
+
+try {
+
+// ─── Trusted Types support (required on sites like YouTube that enforce a
+// `trusted-types` CSP; without this, every raw `.innerHTML = "..."` throws
+// a TypeError and silently kills the rest of the script) ───
+let __qbHtmlPolicy = null;
+if (window.trustedTypes && window.trustedTypes.createPolicy) {
+  try {
+    __qbHtmlPolicy = trustedTypes.createPolicy('quark-browser-chrome', { createHTML: (html) => html });
+  } catch (e1) {
+    try {
+      __qbHtmlPolicy = trustedTypes.createPolicy('default', { createHTML: (html) => html });
+    } catch (e2) {
+      __qbHtmlPolicy = null;
+    }
+  }
+}
+function qbHTML(html) {
+  return __qbHtmlPolicy ? __qbHtmlPolicy.createHTML(html) : html;
+}
+
+// ─── Apply Chrome theme (CSS variables inherit into the shadow DOM) ───
+// Named + exposed on window so settings.html's live theme edits can reach
+// this webview: the backend's save_chrome_theme command calls this directly
+// via chrome_wv.eval() after persisting, since chrome.html is a separate,
+// persistent webview now and settings.html has no other way to touch its DOM.
+window.__qbApplyChromeTheme = function(theme) {
+    try {
+        if (!theme) return;
+        const root = document.documentElement.style;
+        Object.entries(theme).forEach(([k, v]) => { if (v) root.setProperty(k, v); });
+    } catch (e) {}
+};
+
+(function() {
+    try {
+        window.__TAURI__.core.invoke('get_setting', { key: 'theme_chrome' }).then((raw) => {
+            if (!raw) return;
+            try {
+                window.__qbApplyChromeTheme(JSON.parse(raw));
+            } catch (e) {}
+        }).catch(() => {});
+    } catch (e) {}
+})();
+
+if (document.body && !document.getElementById('q-find-bar')) {
+  try {
+    const styles = document.createElement('style');
+    styles.textContent = `
+    
+    #q-offline-toast {
+    position: fixed;
+    bottom: 24px;
+    left: 50%;
+    transform: translateX(-50%) translateY(20px);
+    background: var(--qb-bg-secondary, #1a1a1a);
+    border: 1px solid var(--qb-danger, #ef4444);
+    color: var(--qb-danger, #ef4444);
+    padding: 10px 20px;
+    border-radius: 8px;
+    font-family: monospace;
+    font-size: 13px;
+    z-index: 2147483647;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.3s ease, transform 0.3s ease;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.6);
+}
+#q-offline-toast.q-toast-visible {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+}
+#q-online-toast {
+    position: fixed;
+    bottom: 24px;
+    left: 50%;
+    transform: translateX(-50%) translateY(20px);
+    background: var(--qb-bg-secondary, #1a1a1a);
+    border: 1px solid var(--qb-accent, #4ade80);
+    color: var(--qb-accent, #4ade80);
+    padding: 10px 20px;
+    border-radius: 8px;
+    font-family: monospace;
+    font-size: 13px;
+    z-index: 2147483647;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.3s ease, transform 0.3s ease;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.6);
+}
+#q-online-toast.q-toast-visible {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+}
+#qb-shortcut-toast {
+    position: fixed;
+    bottom: 24px;
+    left: 50%;
+    transform: translateX(-50%) translateY(20px);
+    background: var(--qb-bg-secondary, #1a1a1a);
+    border: 1px solid var(--qb-accent, #4ade80);
+    color: var(--qb-accent, #4ade80);
+    padding: 10px 20px;
+    border-radius: 8px;
+    font-family: monospace;
+    font-size: 13px;
+    z-index: 2147483647;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.3s ease, transform 0.3s ease;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.6);
+}
+#qb-shortcut-toast.q-toast-visible {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+}
+        #q-find-bar {
+            position: fixed; top: 84px; right: 20px; background: var(--qb-bg-primary, #111); \
+            border: 1px solid var(--qb-border, #222); padding: 8px 12px; border-radius: 6px;\
+            z-index: 100000; display: none; align-items: center; gap: 8px;\
+            font-family: monospace; box-shadow: 0 4px 12px rgba(0,0,0,0.5);\
+        }
+        #q-find-bar input {
+            background: var(--qb-border, #222); color: var(--qb-text-bright, #fff); border: 1px solid var(--qb-border-3, #333); \
+            padding: 4px 8px; border-radius: 4px; outline: none; font-family: inherit;\
+        }
+        #q-shortcut-modal {
+            position: fixed; \
+            top: 0; \
+            left: 0; \
+            width: 100vw; \
+            height: 100vh;\
+            background: rgba(13, 13, 13, 0); \
+            z-index: 100001;\
+            display: flex; \
+            align-items: center; \
+            justify-content: center;\
+            font-family: monospace; \
+            backdrop-filter: blur(0px);\
+            opacity: 0;\
+            pointer-events: none; \
+            visibility: hidden;\
+            transition: background 0.2s ease, backdrop-filter 0.2s ease, opacity 0.2s ease, visibility 0.2s ease;\
+        }
+        #q-shortcut-modal.q-visible {
+            opacity: 1;\
+            visibility: visible;\
+            background: rgba(13, 13, 13, 0.85);\
+            backdrop-filter: blur(4px);\
+            pointer-events: auto;\
+        }
+        .q-modal-content {
+            background: var(--qb-bg-primary, #111); \
+            border: 1px solid var(--qb-bg-secondary, #1a1a1a); \
+            border-radius: 8px;\
+            padding: 30px; \
+            max-width: 450px; \
+            width: 90%; \
+            box-shadow: 0 10px 30px rgba(0,0,0,0.7);\
+            transform: scale(0.95);\
+            transition: transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);\
+        }
+        #q-shortcut-modal.q-visible .q-modal-content {
+            transform: scale(1);\
+        }
+        .q-shortcut-row {
+            display: flex; justify-content: space-between; margin-bottom: 12px;\
+            border-bottom: 1px dashed var(--qb-border, #222); padding-bottom: 6px;\
+        }
+        .q-key {
+            background: var(--qb-border, #222); border: 1px solid var(--qb-border-3, #333); padding: 2px 6px; \
+            border-radius: 4px; color: var(--qb-accent, #4ade80); font-size: 12px;\
+        }
+    .qb-bookmark-text {
+      overflow: hidden !important;
+      text-overflow: ellipsis !important;
+      white-space: nowrap !important;
+      flex-grow: 1 !important;
+      margin-right: 8px !important;
+    }
+    .qb-bookmark-del {
+      color: var(--qb-text-dim, #555555) !important;
+      font-weight: bold !important;
+      font-size: 14px !important;
+      padding: 0 4px !important;
+    }
+    .qb-bookmark-del:hover {
+      color: var(--qb-danger, #ef4444) !important;
+    }
+    #qb-bookmark-empty {
+      padding: 20px !important;
+      color: var(--qb-text-dim, #555555) !important;
+      text-align: center !important;
+      font-size: 12px;
+    }
+
+    .qb-history-row {
+      display: flex !important;
+      justify-content: space-between !important;
+      align-items: center !important;
+      padding: 10px 14px !important;
+      color: var(--qb-text, #cccccc) !important;
+      cursor: pointer !important;
+      font-size: 13px !important;
+      border-bottom: 1px solid var(--qb-bg-secondary, #1a1a1a) !important;
+    }
+    #qb-history-tracking-toggle {
+      cursor: pointer !important;
+      font-size: 22px !important;
+      color: var(--qb-accent, #4ade80) !important; /* Green by default */
+      transition: color 0.2s ease, text-shadow 0.2s ease;
+      user-select: none !important;
+    }
+    #qb-history-tracking-toggle.tracking-paused {
+      color: var(--qb-danger, #ef4444) !important; /* Private red when paused */
+    }
+    
+    .qb-history-row:hover {
+      background: var(--qb-bg-tertiary, #1c1c1c) !important;
+      color: var(--qb-text-bright, #ffffff) !important;
+    }
+    `;
+    document.head.appendChild(styles);
+    const findBar = document.createElement('div');
+    findBar.id = 'q-find-bar';
+    findBar.innerHTML = qbHTML(`
+        <input type="text" id="q-find-input" placeholder="Find text...">
+        <span id="q-find-status" style="color: var(--qb-text-muted, #888); font-size: 12px;">0/0</span>
+        <button id="q-find-prev" style="background: none; border: none; color: var(--qb-text-secondary, #aaa); cursor: pointer; font-size: 14px; padding: 0 4px;">↑</button>
+        <button id="q-find-next" style="background: none; border: none; color: var(--qb-text-secondary, #aaa); cursor: pointer; font-size: 14px; padding: 0 4px;">↓</button>
+        <button id="q-find-close" style="background: none; border: none; color: var(--qb-danger, #ef4444); cursor: pointer;">✕</button>
+    `);
+    document.documentElement.appendChild(findBar);
+    
+    // Offline/Online toast elements
+const offlineToast = document.createElement('div');
+offlineToast.id = 'q-offline-toast';
+offlineToast.textContent = 'You are offline';
+document.documentElement.appendChild(offlineToast);
+
+const onlineToast = document.createElement('div');
+onlineToast.id = 'q-online-toast';
+onlineToast.textContent = 'You are back online';
+document.documentElement.appendChild(onlineToast);
+
+const shortcutToast = document.createElement('div');
+shortcutToast.id = 'qb-shortcut-toast';
+document.documentElement.appendChild(shortcutToast);
+let shortcutToastTimer = null;
+function flashShortcutToast(message) {
+    shortcutToast.textContent = message;
+    if (shortcutToastTimer) clearTimeout(shortcutToastTimer);
+    shortcutToastTimer = showToast(shortcutToast, 2000);
+}
+
+let onlineToastTimer = null;
+
+function showToast(el, duration) {
+    el.classList.add('q-toast-visible');
+    return setTimeout(() => el.classList.remove('q-toast-visible'), duration);
+}
+
+window.addEventListener('offline', () => {
+    if (onlineToastTimer) {
+        clearTimeout(onlineToastTimer);
+        onlineToast.classList.remove('q-toast-visible');
+    }
+    // Keep offline toast visible until back online (no auto-hide)
+    offlineToast.classList.add('q-toast-visible');
+});
+
+window.addEventListener('online', () => {
+    offlineToast.classList.remove('q-toast-visible');
+    onlineToastTimer = showToast(onlineToast, 3000); // auto-hides after 3s
+});
+
+    const shortcutModal = document.createElement('div');
+    shortcutModal.id = 'q-shortcut-modal';
+    
+    shortcutModal.style.cssText = "position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; background: rgba(10, 10, 10, 0); z-index: 2147483647; display: flex; align-items: center; justify-content: center; font-family: monospace; opacity: 0; pointer-events: none; visibility: hidden; transition: background 0.2s linear, opacity 0.2s linear, visibility 0.2s linear;";
+    
+    const rowStyle = "display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; border-bottom: 1px dashed var(--qb-border, #222); padding-bottom: 6px; width: 100%; font-size: 14px; color: var(--qb-text-secondary, #aaa);";
+    const keyStyle = "background: var(--qb-border, #222); border: 1px solid var(--qb-border-3, #333); padding: 2px 8px; border-radius: 4px; color: var(--qb-accent, #4ade80); font-size: 12px; font-weight: bold; white-space: nowrap;";
+
+    shortcutModal.innerHTML = qbHTML(`
+        <div class="q-modal-content" style="background: var(--qb-bg-primary, #111); border: 1px solid var(--qb-border, #222); border-radius: 8px; padding: 25px 30px; max-width: 450px; width: 90%; box-shadow: 0 10px 40px rgba(0,0,0,0.8); transform: translateY(20px); transition: transform 0.2s cubic-bezier(0.25, 1, 0.5, 1);">
+            <h2 style="color: var(--qb-text-bright, #fff); margin-top: 0; margin-bottom: 20px; font-size: 18px; border-bottom: 1px solid var(--qb-border-3, #333); padding-bottom: 10px; text-align: left;">Shortcuts</h2>
+            
+            <div style="${rowStyle}"><span>Focus Search Bar</span><span style="${keyStyle}">Ctrl + L</span></div>
+            <div style="${rowStyle}"><span>New Browser Tab</span><span style="${keyStyle}">Ctrl + T</span></div>
+            <div style="${rowStyle}"><span>Close Active Tab</span><span style="${keyStyle}">Ctrl + W</span></div>
+            <div style="${rowStyle}"><span>Open Last Closed Tab</span><span style="${keyStyle}">Ctrl + Shift + T</span></div>
+            <div style="${rowStyle}"><span>Toggle UI</span><span style="${keyStyle}">Ctrl + H</span></div>
+            <div style="${rowStyle}"><span>Reload Page</span><span style="${keyStyle}">Ctrl + R</span></div>
+            <div style="${rowStyle}"><span>Find on Page</span><span style="${keyStyle}">Ctrl + F</span></div>
+            <div style="${rowStyle}"><span>Switch Tab (1-9)</span><span style="${keyStyle}">Alt + [1-9]</span></div>
+            <div style="${rowStyle}"><span>Shortcut Menu</span><span style="${keyStyle}">Ctrl + /</span></div>
+            
+            <button id="q-shortcut-close" style="width: 100%; margin-top: 15px; background: var(--qb-bg-secondary, #1a1a1a); border: 1px solid var(--qb-border-3, #333); color: var(--qb-text-bright, #fff); padding: 10px; border-radius: 5px; cursor: pointer; font-family: inherit; font-size: 13px; transition: background 0.2s;">Dismiss</button>
+        </div>
+    `);
+    document.documentElement.appendChild(shortcutModal);
+
+// new
+const closeBtn = document.getElementById('q-shortcut-close');
+const shortcutModalEl = document.getElementById('q-shortcut-modal');
+
+if (closeBtn && shortcutModalEl) {
+    closeBtn.addEventListener('click', () => {
+        shortcutModalEl.style.opacity = "0";
+        shortcutModalEl.style.visibility = "hidden";
+        shortcutModalEl.style.pointerEvents = "none";
+        shortcutModalEl.style.background = "rgba(10, 10, 10, 0)";
+        shortcutModalEl.querySelector('.q-modal-content').style.transform = "translateY(20px)";
+    });
+}
+
+   window.__qbFindMatches = [];
+    window.__qbFindIndex = 0;
+
+    // The actual search/highlight logic used to live here, but chrome is a
+    // separate webview from the page now - this was searching chrome's own
+    // tiny UI document instead of real page content, so it never found
+    // anything. That logic now lives in the content webview itself
+    // (window.__qbFind, see create_child_webview's initialization_script);
+    // this just relays the query and displays whatever status comes back
+    // via report_find_status.
+    const findInput = document.getElementById('q-find-input');
+    findInput.addEventListener('input', () => {
+        if (window.__TAURI__ && window.__TAURI__.core) {
+            window.__TAURI__.core.invoke('find_query', { query: findInput.value }).catch(() => {});
+        }
+    });
+
+    findInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+            e.preventDefault();
+            if (window.__TAURI__ && window.__TAURI__.core) {
+                window.__TAURI__.core.invoke('find_step', { backwards: !!e.shiftKey }).catch(() => {});
+            }
+        }
+        if (e.key === 'Escape') {
+            if (window.__TAURI__ && window.__TAURI__.core) {
+                window.__TAURI__.core.invoke('find_close').catch(() => {});
+            }
+            findBar.style.display = 'none';
+        }
+    });
+
+    document.getElementById('q-find-close').addEventListener('click', () => {
+        if (window.__TAURI__ && window.__TAURI__.core) {
+            window.__TAURI__.core.invoke('find_close').catch(() => {});
+        }
+        findBar.style.display = 'none';
+    });
+
+    document.getElementById('q-find-prev').addEventListener('click', () => {
+        if (window.__TAURI__ && window.__TAURI__.core) {
+            window.__TAURI__.core.invoke('find_step', { backwards: true }).catch(() => {});
+        }
+    });
+
+    document.getElementById('q-find-next').addEventListener('click', () => {
+        if (window.__TAURI__ && window.__TAURI__.core) {
+            window.__TAURI__.core.invoke('find_step', { backwards: false }).catch(() => {});
+        }
+    });
+  } catch (e) {
+    console.error('[QuarkBrowser] Find bar / toasts build failed:', e);
+    try { window.__TAURI__.core.invoke('log_chrome_js_error', { message: String(e && e.stack || e) }); } catch (_) {}
+  }
+ }   
+ 
+if (document.getElementById('qb-shadow-host')) {
+  window.__TAURI__.core.invoke('log_chrome_js_error', { message: 'GUARD: shadow-host already exists, skipping build. URL=' + location.href });
+  return;
+} 
+ 
+  try {
+
+  document.documentElement.style.setProperty('margin-top', '74px', 'important');
+
+  // Create Shadow DOM host so no site CSS can affect the chrome
+  const shadowHost = document.createElement('div');
+  shadowHost.id = 'qb-shadow-host';
+  shadowHost.style.cssText = 'position:fixed!important;top:0!important;left:0!important;right:0!important;height:74px!important;z-index:2147483647!important;pointer-events:auto!important;all:initial!important;display:block!important;';
+  document.documentElement.appendChild(shadowHost);
+
+  // ─── Manual resize handles ───
+  // With decorations:false, GTK's native resize border is gone entirely, so we
+  // need our own thin edge/corner strips that trigger the window manager's
+  // resize drag via Tauri's startResizeDragging.
+  (function setupResizeHandles() {
+    if (document.getElementById('qb-resize-handles')) return;
+    const HANDLE_SIZE = 3;
+    const dirs = [
+      // No 'North' handle - it would span the full width of the top edge,
+      // directly over the tab bar, and eat the top few pixels of every
+      // tab's click area. Corners (NorthWest/NorthEast) still allow
+      // resizing from the top; South/East/West cover the rest.
+      { dir: 'South', style: `bottom:0!important; left:${HANDLE_SIZE}px!important; right:${HANDLE_SIZE}px!important; height:${HANDLE_SIZE}px!important; cursor:s-resize!important;` },
+      { dir: 'East', style: `top:${HANDLE_SIZE}px!important; right:0!important; bottom:${HANDLE_SIZE}px!important; width:${HANDLE_SIZE}px!important; cursor:e-resize!important;` },
+      { dir: 'West', style: `top:${HANDLE_SIZE}px!important; left:0!important; bottom:${HANDLE_SIZE}px!important; width:${HANDLE_SIZE}px!important; cursor:w-resize!important;` },
+      { dir: 'NorthWest', style: `top:0!important; left:0!important; width:${HANDLE_SIZE}px!important; height:${HANDLE_SIZE}px!important; cursor:nw-resize!important;` },
+      { dir: 'NorthEast', style: `top:0!important; right:0!important; width:${HANDLE_SIZE}px!important; height:${HANDLE_SIZE}px!important; cursor:ne-resize!important;` },
+      { dir: 'SouthWest', style: `bottom:0!important; left:0!important; width:${HANDLE_SIZE}px!important; height:${HANDLE_SIZE}px!important; cursor:sw-resize!important;` },
+      { dir: 'SouthEast', style: `bottom:0!important; right:0!important; width:${HANDLE_SIZE}px!important; height:${HANDLE_SIZE}px!important; cursor:se-resize!important;` },
+    ];
+    const container = document.createElement('div');
+    container.id = 'qb-resize-handles';
+    container.style.cssText = 'all:initial!important; position:fixed!important; inset:0!important; pointer-events:none!important; z-index:2147483647!important;';
+
+    dirs.forEach(({ dir, style }) => {
+      const handle = document.createElement('div');
+      handle.style.cssText = `all:initial!important; position:fixed!important; ${style} pointer-events:auto!important;`;
+
+      handle.addEventListener('mousedown', async (e) => {
+        if (e.button !== 0) return;
+        e.preventDefault();
+
+        const win = window.__TAURI__.window.getCurrentWindow();
+        const startPos = await win.outerPosition();
+        const startSize = await win.outerSize();
+        const startX = e.screenX;
+        const startY = e.screenY;
+
+        const grows = {
+          North:     { w: 0, h: -1, x: 0, y: 1 },
+          South:     { w: 0, h: 1,  x: 0, y: 0 },
+          East:      { w: 1, h: 0,  x: 0, y: 0 },
+          West:      { w: -1, h: 0, x: 1, y: 0 },
+          NorthWest: { w: -1, h: -1, x: 1, y: 1 },
+          NorthEast: { w: 1, h: -1, x: 0, y: 1 },
+          SouthWest: { w: -1, h: 1,  x: 1, y: 0 },
+          SouthEast: { w: 1, h: 1,   x: 0, y: 0 },
+        }[dir];
+
+        const MIN_W = 400, MIN_H = 300;
+
+        const onMove = (mv) => {
+          const dx = mv.screenX - startX;
+          const dy = mv.screenY - startY;
+
+          let newW = startSize.width + grows.w * dx;
+          let newH = startSize.height + grows.h * dy;
+          newW = Math.max(MIN_W, newW);
+          newH = Math.max(MIN_H, newH);
+
+          let newX = startPos.x + (grows.x ? (startSize.width - newW) : 0);
+          let newY = startPos.y + (grows.y ? (startSize.height - newH) : 0);
+
+          win.setSize(new window.__TAURI__.window.PhysicalSize(newW, newH)).catch(() => {});
+          if (grows.x || grows.y) {
+            win.setPosition(new window.__TAURI__.window.PhysicalPosition(newX, newY)).catch(() => {});
+          }
+        };
+
+        const onUp = () => {
+          document.removeEventListener('mousemove', onMove);
+          document.removeEventListener('mouseup', onUp);
+        };
+
+        document.addEventListener('mousemove', onMove);
+        document.addEventListener('mouseup', onUp);
+      });
+
+      container.appendChild(handle);
+    });
+
+    document.documentElement.appendChild(container);
+  })();
+  window.__TAURI__.core.invoke('log_chrome_js_error', { message: 'BUILT: shadow-host appended. URL=' + location.href });
+  const shadowRoot = shadowHost.attachShadow({ mode: 'open' });
+
+  const style = document.createElement("style");
+  style.textContent = `
+    #qb-chrome {
+      all: initial !important;
+      display: block !important;
+      position: fixed !important;
+      top: 0 !important;
+      left: 0 !important;
+      right: 0 !important;
+      height: 74px !important;
+      z-index: 2147483647 !important;
+      font-family: 'Cascadia Code', 'Fira Code', monospace !important;
+      font-size: 13px !important;
+      background: var(--qb-bg-primary, rgba(17,17,17,0.97)) !important;
+      box-sizing: border-box !important;
+    }
+    #qb-drag-strip {
+      all: initial !important;
+      position: absolute !important;
+      top: 0 !important;
+      left: 0 !important;
+      right: 0 !important;
+      height: 20px !important;
+      z-index: 2147483646 !important;
+      -webkit-app-region: drag !important;
+    }
+    #qb-winctl-strip {
+      all: initial !important;
+      position: absolute !important;
+      top: 0 !important;
+      right: 0 !important;
+      height: 45px !important;
+      display: flex !important;
+      align-items: center !important;
+      justify-content: flex-end !important;
+      gap: 4px !important;
+      padding: 0 8px !important;
+      box-sizing: border-box !important;
+      z-index: 2147483647 !important;
+      -webkit-app-region: drag !important;
+    }
+    .qb-winctl-btn {
+      all: initial !important;
+      -webkit-app-region: no-drag !important;
+      display: inline-flex !important;
+      align-items: center !important;
+      justify-content: center !important;
+      width: 30px !important;
+      height: 20px !important;
+      font-family: 'Cascadia Code', 'Fira Code', monospace !important;
+      font-size: 11px !important;
+      color: var(--qb-text-secondary, #888) !important;
+      cursor: pointer !important;
+      border-radius: 4px !important;
+      user-select: none !important;
+      transition: background 0.15s ease, color 0.15s ease !important;
+    }
+    .qb-winctl-btn:hover {
+      background: rgba(255,255,255,0.08) !important;
+      color: var(--qb-text-primary, #eee) !important;
+    }
+    #qb-win-close:hover {
+      background: #ef4444 !important;
+      color: #fff !important;
+    }
+    #qb-tabs {
+      background: var(--qb-bg-primary, #111) !important;
+      padding: 6px 10px 0;
+      display: flex;
+      align-items: flex-end;
+      overflow-x: auto;
+      border-bottom: 1px solid var(--qb-border, #222);
+      max-width: calc(100% - 120px) !important;
+      box-sizing: border-box !important;
+    }
+    .qb-tab {
+      padding: 4px 12px;
+      color: var(--qb-text, #c8c8c8);
+      cursor: pointer;
+      border-radius: 3px 3px 0 0;
+      white-space: nowrap;
+      max-width: 160px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      position: relative;
+      background: var(--qb-bg-secondary, #1a1a1a);
+      margin-right: 2px;
+    }
+    .qb-tab-active { color: var(--qb-text-bright, #fff); background: var(--qb-bg-active, #0d0d0d); }
+    .qb-tab-close {
+      color: var(--qb-text-dim, #555);
+      font-size: 14px;
+    }
+    .qb-tab-close:hover { color: var(--qb-text-bright, #fff); }
+    .qb-tab-add { color: var(--qb-text-faint, #444); padding: 4px 8px; cursor: pointer; align-self: center; font-size: 16px; }
+    .qb-tab-add:hover { color: var(--qb-text, #c8c8c8); }
+   /* fixed */
+#qb-navbar {
+  background: var(--qb-bg-primary, rgba(17,17,17,0.97));
+  padding: 5px 40px 5px 10px; 
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-bottom: 1px solid var(--qb-border-soft, #1e1e1e);
+}
+    .qb-btn { color: var(--qb-text-dim, #555); cursor: pointer; padding: 2px 6px; font-size: 14px; }
+    .qb-btn:hover { color: var(--qb-text, #c8c8c8); }
+    #qb-history-toggle { color: var(--qb-history-icon, #555); }
+    #qb-history-toggle:hover { color: var(--qb-history-icon-hover, #c8c8c8); }
+    #qb-urlbar {
+      flex: 1;
+      background: var(--qb-bg-secondary, #1a1a1a);
+      border: 1px solid var(--qb-border-2, #2a2a2a);
+      border-radius: 3px;
+      padding: 4px 10px;
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+    #qb-scheme { color: var(--qb-accent, #4ade80); }
+   #qb-input {
+      flex: 1;
+      background: transparent;
+      border: none;
+      outline: none;
+      color: var(--qb-text, #c8c8c8);
+      font-family: inherit;
+      font-size: 13px;
+      min-width: 0;
+      width: 0;
+    }
+      #qb-chrome-star-wrapper {
+      position: absolute !important;
+      top: 36px !important; 
+      right: 6px !important;
+      z-index: 2147483647 !important;
+      height: 32px !important;      /* Constrains the box so the oversized glyph's hitbox can't bleed above it */
+      width: 32px !important;
+      overflow: hidden !important;
+      display: flex !important;
+      align-items: center !important;
+      justify-content: center !important;
+    }
+    #qb-star-btn {
+      color: var(--qb-star-default, #696969) !important;
+      font-size: 44px !important;
+      cursor: pointer !important;
+      user-select: none !important;
+      padding: 0 !important;
+      line-height: 1 !important;
+    }
+    #qb-star-btn:hover {
+      color: var(--qb-star-hover, #969696) !important;
+    }
+    
+    .qb-rename-btn {
+  color: var(--qb-text-dim, #555555) !important;
+  font-size: 13px !important;
+  cursor: pointer !important;
+  padding: 0 4px !important;
+  flex-shrink: 0 !important;
+  user-select: none !important;
+}
+.qb-rename-btn:hover {
+  color: var(--qb-accent, #4ade80) !important;
+}
+#qb-offline-toggle { color: var(--qb-archive-icon, #888); cursor: pointer; font-size: 14px; margin-right: 8px; transition: color 0.2s; }
+
+#qb-offline-toggle:hover { color: var(--qb-archive-icon-hover, #4ade80) !important; }
+
+    /* ─── FLOATING CURSOR TOOLTIP BOX ─── */
+    #qb-cursor-tooltip {
+      position: fixed;
+      background: #000000;
+      border: 1px solid var(--qb-border-2, #2a2a2a);
+      color: var(--qb-accent, #4ade80);
+      padding: 3px 8px;
+      font-family: monospace;
+      font-size: 11px;
+      font-weight: bold;
+      border-radius: 4px;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.7);
+      z-index: 2147483647;
+      pointer-events: none;
+      opacity: 0;
+      visibility: hidden;
+      transform: translate(12px, 15px); /* Offset slightly from the pointer tip */
+      transition: opacity 0.1s ease, visibility 0.1s ease;
+      white-space: nowrap;
+    }
+  `;
+  shadowRoot.appendChild(style);
+
+const chrome = document.createElement("div");
+  chrome.id = "qb-chrome";
+  chrome.innerHTML = qbHTML(`
+    <div id="qb-drag-strip" data-tauri-drag-region></div>
+    <div id="qb-winctl-strip" data-tauri-drag-region>
+      <span class="qb-winctl-btn" id="qb-win-min" title="Minimize">
+        <svg width="10" height="10" viewBox="0 0 10 10"><rect x="0" y="4.5" width="10" height="1" fill="currentColor"/></svg>
+      </span>
+      <span class="qb-winctl-btn" id="qb-win-max" title="Maximize">
+        <svg width="10" height="10" viewBox="0 0 10 10"><rect x="0.5" y="0.5" width="9" height="9" fill="none" stroke="currentColor" stroke-width="1"/></svg>
+      </span>
+      <span class="qb-winctl-btn" id="qb-win-close" title="Close">
+        <svg width="10" height="10" viewBox="0 0 10 10"><line x1="0" y1="0" x2="10" y2="10" stroke="currentColor" stroke-width="1"/><line x1="10" y1="0" x2="0" y2="10" stroke="currentColor" stroke-width="1"/></svg>
+      </span>
+    </div>
+    <div id="qb-tabs"></div>
+    <div id="qb-navbar">
+      <span class="qb-btn" id="qb-history-toggle" style="margin-right: 4px; font-size: 12px; display: inline-block; transform: translateY(3px);" title="View History">🗘</span>
+      <span class="qb-btn" id="qb-back">←</span>
+      <span class="qb-btn" id="qb-fwd">→</span>
+      <span class="qb-btn" id="qb-reload">↺</span>
+      
+      <div id="qb-urlbar">
+        <span id="qb-scheme">${
+          location.href.includes('home.html') || location.href.includes('error.html') || location.href.includes('settings.html')
+            ? ''
+            : location.protocol + '//'
+        }</span>
+        <input id="qb-input" value="${
+          location.href.includes('home.html') || location.href.includes('error.html') || location.href.includes('settings.html')
+            ? ''
+            : location.href.replace(new RegExp('^' + location.protocol.replace(':', '\\:') + '\\/\\/'), '')
+        }" placeholder="${
+          location.href.includes('home.html')
+            ? 'Search the web...'
+            : location.href.includes('error.html')
+              ? 'Error'
+              : location.href.includes('settings.html')
+                ? 'Settings'
+                : ''
+        }" spellcheck="false" />
+      </div>
+
+<span id="qb-offline-toggle" title="View Offline Saved Pages" style="
+        cursor: pointer; 
+        color: var(--qb-archive-icon, #888); 
+        display: inline-flex !important; 
+        align-items: center !important; 
+        justify-content: center !important;
+        
+        /* ─── THE ANTI-STRETCH GRID TRICK ─── */
+        height: 0px !important;       /* Tells flexbox this has absolutely zero vertical footprint */
+        width: 10px !important;       /* Sets a fixed slim horizontal footprint grid line */
+        padding: 16px 4px !important; /* Tightened horizontal padding - was 12px each side, pushing it right */
+        margin-right: 20px;            /* Was 10px */
+        
+        /* ─── CONTROLS THE SCALED SIZE ─── */
+        font-size: 30px !important;   
+        transform: translateY(2px);   /* Drops it down just a touch to align with the inputs */
+      ">
+        <i class="fa fa-sticky-note" aria-hidden="true" style="font-size: inherit; width: auto; height: auto; line-height: 1 !important;">🗈</i>
+      </span>
+    </div>
+    <div id="qb-chrome-star-wrapper">
+      <span id="qb-star-btn">★</span>
+    </div>
+    
+    <div id="qb-cursor-tooltip"></div>
+  `);
+  shadowRoot.appendChild(chrome);
+
+  // Override getElementById to search shadow root first for qb-* elements
+  const _origGetById = document.getElementById.bind(document);
+  document.getElementById = function(id) {
+    if (id.startsWith('qb-') || id.startsWith('q-')) {
+      const el = shadowRoot.getElementById(id);
+      if (el) return el;
+    }
+    return _origGetById(id);
+  };
+
+  } catch (e) {
+    console.error('[QuarkBrowser] Navbar/shadow-host build failed:', e);
+    try { window.__TAURI__.core.invoke('log_chrome_js_error', { message: String(e && e.stack || e) }); } catch (_) {}
+  }
+
+const tauri = {
+  invoke: (cmd, args = {}) => window.__TAURI__.core.invoke(cmd, args)
+};
+
+// The chrome webview is a permanently full-window, transparent, click-through
+// overlay (see create_chrome_webview / set_gtk_input_shape in lib.rs) - only
+// the pixel rects we report via the set_chrome_click_regions command actually
+// receive mouse input; everywhere else, clicks fall straight through to the
+// content webview underneath. At startup only the top bar strip is in that
+// shape, so any sidebar/modal/find-bar that renders below it needs its own
+// rect reported here or it will visually slide open but be unclickable
+// (clicks pass through to the page behind it).
+const QB_CHROME_BAR_HEIGHT = 74; // must match CHROME_WEBVIEW_HEIGHT in lib.rs
+
+function computeChromeClickRegions() {
+  const shadowHost = document.getElementById('qb-shadow-host');
+  const barHidden = shadowHost && shadowHost.style.display === 'none';
+  // When Ctrl+H (or fullscreen) has hidden the bar, it renders nothing here
+  // - so it shouldn't claim this region as clickable either, or clicks in
+  // that strip would still get eaten by chrome instead of passing through
+  // to the page, even though nothing chrome-side is visible there anymore.
+  const regions = barHidden ? [] : [[0, 0, window.innerWidth, QB_CHROME_BAR_HEIGHT]];
+
+  const addIfOpen = (el, openClassOrCheck) => {
+    if (!el) return;
+    const isOpen = typeof openClassOrCheck === 'function'
+      ? openClassOrCheck(el)
+      : el.classList.contains(openClassOrCheck);
+    if (!isOpen) return;
+    const r = el.getBoundingClientRect();
+    if (r.width > 0 && r.height > 0) regions.push([r.left, r.top, r.width, r.height]);
+  };
+
+  // document.getElementById is monkey-patched above to check the shadow root
+  // first for qb-*/q-* ids, so these correctly find shadow-DOM elements.
+  addIfOpen(document.getElementById('q-shortcut-modal'), 'q-visible');
+  addIfOpen(document.getElementById('q-find-bar'), (el) => el.style.display === 'flex');
+
+  return regions;
+}
+
+let __qbApplyingClickRegions = false;
+let __qbClickRegionsDirty = false;
+
+function applyChromeClickRegions() {
+  if (__qbApplyingClickRegions) { __qbClickRegionsDirty = true; return; }
+  __qbApplyingClickRegions = true;
+  const regions = computeChromeClickRegions();
+  tauri.invoke('set_chrome_click_regions', { regions })
+    .catch((err) => {
+      tauri.invoke('log_chrome_js_error', { message: 'set_chrome_click_regions failed: ' + (err && err.message || err) }).catch(() => {});
+    })
+    .finally(() => {
+      __qbApplyingClickRegions = false;
+      // Re-check in case sidebar/modal state changed while this was in
+      // flight (e.g. rapid open/close clicking) - converges on the actual
+      // latest state instead of applying every intermediate click.
+      if (__qbClickRegionsDirty) {
+        __qbClickRegionsDirty = false;
+        applyChromeClickRegions();
+      }
+    });
+}
+// Poll rather than hook every toggle site individually - there are many
+// scattered open/close points (Alt+B, Alt+H, star button, click-outside
+// handlers, Escape, etc.) and a missed one would silently reintroduce the
+// "sidebar opens but isn't clickable" bug. Also naturally re-syncs the top
+// bar's width across window resizes.
+setInterval(applyChromeClickRegions, 200);
+applyChromeClickRegions();
+
+  let isCreatingTab = false;
+  let uiHidden = false;
+
+// ─── UI-only shortcut actions, extracted into named functions ───
+// These used to live inline in the keydown handler below, which only fires
+// while THIS webview (chrome) has OS-level keyboard focus. Since chrome.html
+// is now a separate persistent webview instead of injected into every page,
+// switch_tab/close_tab/etc. calling wv.set_focus() on the content webview
+// steals focus away from chrome - so the keydown handler goes dead until the
+// user clicks the chrome strip again ("shortcuts only work once"). To fix
+// that at the source, lib.rs now registers these as OS-level global
+// shortcuts and calls window.__qbShortcut(name) via chrome_wv.eval(...),
+// which works no matter which webview currently has focus. The keydown
+// listener below still calls the same named functions, so behavior when
+// chrome does have focus (e.g. right after launch) is unchanged.
+function qbShowFindBar() {
+  const findBar = document.getElementById('q-find-bar');
+  const findInput = document.getElementById('q-find-input');
+  if (findBar && findInput) {
+    // Clear stale matches from previous search - the actual highlights
+    // live in the content webview now, not here, so this has to go
+    // through the tauri invoke rather than a local call.
+    if (window.__TAURI__ && window.__TAURI__.core) {
+      window.__TAURI__.core.invoke('find_close').catch(() => {});
+    }
+    document.getElementById('q-find-status').textContent = '0/0';
+    findInput.value = '';
+    findBar.style.display = 'flex';
+    setTimeout(() => {
+      findInput.focus();
+      findInput.select();
+      // Diagnostic: report the real, live computed state to the terminal
+      // (via log_chrome_js_error) instead of needing devtools on chrome
+      // itself, which right-click can't reliably reach since most of
+      // chrome is click-through by design.
+      if (window.__TAURI__ && window.__TAURI__.core) {
+        const cs = window.getComputedStyle(findBar);
+        const rect = findBar.getBoundingClientRect();
+        window.__TAURI__.core.invoke('log_chrome_js_error', {
+          message: '[find-bar-state] display=' + cs.display +
+            ' visibility=' + cs.visibility +
+            ' opacity=' + cs.opacity +
+            ' rect=' + JSON.stringify({x: rect.x, y: rect.y, w: rect.width, h: rect.height}) +
+            ' bodyChildCount=' + document.body.children.length
+        }).catch(() => {});
+      }
+    }, 50);
+  }
+}
+
+function qbToggleShortcutModal() {
+  const modal = document.getElementById('q-shortcut-modal');
+  if (!modal) return;
+  const isHidden = modal.style.visibility === "hidden" || modal.style.visibility === "";
+  const content = modal.querySelector('.q-modal-content');
+  if (isHidden) {
+    modal.style.opacity = "1";
+    modal.style.visibility = "visible";
+    modal.style.pointerEvents = "auto";
+    modal.style.background = "rgba(10, 10, 10, 0.88)";
+    if (content) content.style.transform = "translateY(0px)";
+  } else {
+    modal.style.opacity = "0";
+    modal.style.visibility = "hidden";
+    modal.style.pointerEvents = "none";
+    modal.style.background = "rgba(10, 10, 10, 0)";
+    if (content) content.style.transform = "translateY(20px)";
+  }
+}
+
+function qbEscapeOverlays() {
+  const findBar = document.getElementById('q-find-bar');
+  const modal = document.getElementById('q-shortcut-modal');
+  if (findBar && findBar.style.display !== 'none') {
+    if (window.__TAURI__ && window.__TAURI__.core) {
+      window.__TAURI__.core.invoke('find_close').catch(() => {});
+    }
+    findBar.style.display = 'none';
+  }
+  if (modal) {
+    modal.style.opacity = "0";
+    modal.style.visibility = "hidden";
+    modal.style.pointerEvents = "none";
+    modal.style.background = "rgba(10, 10, 10, 0)";
+    const content = modal.querySelector('.q-modal-content');
+    if (content) content.style.transform = "translateY(20px)";
+  }
+}
+
+function qbFocusAddressBar() {
+  const input = document.getElementById('qb-input');
+  if (input) { input.focus(); input.select(); }
+}
+
+// Explicit setter, used by apply_chrome_hidden_state (Rust) for both Ctrl+H
+// and fullscreen enter/exit - unlike the old toggle-only version, this lets
+// Rust be the single source of truth for whether chrome should be hidden
+// (manually_hidden || fullscreen_active), rather than chrome.html tracking
+// its own separate boolean that could drift out of sync.
+window.__qbSetChromeBarHidden = function(hidden) {
+  const shadowHost = document.getElementById('qb-shadow-host');
+  if (!shadowHost) return;
+  shadowHost.style.display = hidden ? 'none' : 'block';
+  document.documentElement.style.setProperty('margin-top', hidden ? '0px' : '74px', 'important');
+};
+
+// Dispatcher lib.rs calls via chrome_wv.eval("window.__qbShortcut('find')")
+// for the global shortcuts that only make sense as chrome-UI actions
+// (nothing for lib.rs to do Rust-side - just toggle chrome's own DOM).
+// toggleChromeBar isn't handled here - Rust drives that directly via
+// __qbSetChromeBarHidden (see apply_chrome_hidden_state), since it also
+// has to resize content webviews, not just toggle chrome's own visuals.
+window.__qbShortcut = function(name) {
+  switch (name) {
+    case 'find': qbShowFindBar(); break;
+    case 'shortcutModal': qbToggleShortcutModal(); break;
+    case 'escape': qbEscapeOverlays(); break;
+    case 'focusAddressBar': qbFocusAddressBar(); break;
+  }
+};
+
+window.addEventListener('keydown', (e) => {
+    // Match on e.code (physical key position) rather than e.key (logical,
+    // layout-mapped character). WebKitGTK on Linux can fail to resolve
+    // e.key for some key presses ("Couldn't get key from code:
+    // Unidentified(Gtk(N))" printed to stderr), which silently breaks
+    // e.key-based matching. e.code is resolved through a more reliable
+    // path and isn't layout/IME dependent.
+    const c = e.code;
+
+    if (e.ctrlKey && c === 'KeyF') {
+      e.preventDefault();
+      e.stopPropagation();
+      qbShowFindBar();
+     }
+
+    if (e.ctrlKey && c === 'Slash') {
+        e.preventDefault();
+        e.stopPropagation();
+        qbToggleShortcutModal();
+    }
+
+    if (c === 'Escape') {
+        qbEscapeOverlays();
+    }
+
+    if (e.ctrlKey && c === 'KeyL') {
+      e.preventDefault();
+      qbFocusAddressBar();
+    }
+      
+    if (e.ctrlKey && e.shiftKey && c === 'KeyT') {
+      e.preventDefault();
+      tauri.invoke('reopen_tab').catch(() => {});
+      return;
+    }
+    if (e.ctrlKey && !e.shiftKey && c === 'KeyT') {
+      e.preventDefault();
+      console.log('[qb-shortcut] Ctrl+T seen, isCreatingTab =', isCreatingTab);
+      if (!isCreatingTab) {
+        isCreatingTab = true;
+        tauri.invoke('new_tab', { url: null }).then(() => {
+          console.log('[qb-shortcut] new_tab resolved');
+          setTimeout(() => { isCreatingTab = false; }, 100);
+        }).catch((err) => {
+          console.error('[qb-shortcut] new_tab failed:', err);
+          isCreatingTab = false;
+        });
+      }
+    }
+    if (e.ctrlKey && c === 'KeyW') {
+      e.preventDefault();
+      tauri.invoke('get_tabs').then(([tabs, activeId]) => {
+        tauri.invoke('close_tab', { id: activeId });
+      });
+    }
+    if (e.ctrlKey && c === 'KeyH') {
+      e.preventDefault();
+      // Route through the same dispatch_shortcut command the content-tab
+      // forwarder uses, rather than calling qbToggleChromeBar() locally -
+      // that only flips chrome's own visual state without resizing content
+      // webviews or updating manually_hidden, so pressing Ctrl+H while
+      // chrome itself has focus would silently desync from the real state.
+      tauri.invoke('dispatch_shortcut', { id: 'toggleChromeBar' }).catch(() => {});
+    }
+    if (e.ctrlKey && c === 'KeyR') {
+      e.preventDefault();
+      tauri.invoke('reload_tab').catch(() => {});
+    }
+    if (e.altKey && c && c.startsWith('Digit') && c !== 'Digit0') {
+      e.preventDefault();
+      const targetIndex = parseInt(c.slice(5), 10) - 1;
+      tauri.invoke('get_tabs').then(([tabs, activeId]) => {
+        if (tabs && tabs[targetIndex]) {
+          const targetTabId = tabs[targetIndex].id;
+          if (targetTabId !== activeId) {
+            tauri.invoke('switch_tab', { id: targetTabId });
+          }
+        }
+      });
+    }
+    if (e.altKey && c === 'ArrowLeft') {
+        e.preventDefault();
+        tauri.invoke('nav_back');
+    }
+    if (e.altKey && c === 'ArrowRight') { e.preventDefault(); tauri.invoke('nav_forward'); }
+
+    // Alt+B - bookmark the current page immediately, no naming prompt
+    if (e.altKey && c === 'KeyB') {
+      e.preventDefault();
+      tauri.invoke('get_tabs').then(([tabs, activeId]) => {
+        const activeTab = tabs.find(t => t.id === activeId);
+        if (!activeTab) return Promise.reject(new Error('no active tab'));
+        return tauri.invoke('add_bookmark', { title: activeTab.title || activeTab.url, url: activeTab.url });
+      })
+        .then(() => flashShortcutToast('★ Bookmarked'))
+        .catch(() => flashShortcutToast('Failed to bookmark'));
+    }
+
+    // Alt+H - toggle the history sidebar (lives in the active tab's own
+    // page now, not chrome - see toggle_sidebar for why).
+    if (e.altKey && c === 'KeyH') {
+      e.preventDefault();
+      tauri.invoke('toggle_sidebar', { name: 'history' }).catch(() => {});
+    }
+
+    // Alt+O - save the current page as an offline archive.
+    if (e.altKey && c === 'KeyO') {
+      e.preventDefault();
+      tauri.invoke('save_offline_current_page')
+        .then(() => flashShortcutToast('Saving offline archive...'))
+        .catch(() => flashShortcutToast('Failed to save offline archive'));
+    }
+}, true);
+
+// Strips the parts of a URL that are implementation detail rather than
+// something the user recognizes: the scheme (https://), and for the app's
+// own self-served pages, the loopback host:port entirely - the user never
+// typed 127.0.0.1:PORT and it's meaningless to them, only the page name
+// matters. Real external sites just get the scheme stripped, matching how
+// most browsers display addresses.
+function formatUrlForDisplay(url) {
+  if (!url) return '';
+  try {
+    const u = new URL(url);
+    const isSelfServed = u.hostname === '127.0.0.1' || u.hostname === 'localhost';
+    if (isSelfServed) {
+      return u.pathname.replace(/^\//, '') + u.search;
+    }
+    return url.replace(/^https?:\/\//, '');
+  } catch (e) {
+    return url.replace(/^https?:\/\//, '');
+  }
+}
+
+// Small inline speaker icons for the per-tab mute button - SVG instead of
+// emoji so it renders consistently regardless of the system's emoji font
+// (or lack of one) and matches the rest of the UI's monochrome style via
+// currentColor.
+function qbSpeakerIconSvg(muted) {
+  if (muted) {
+    return '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color: var(--qb-danger, #ef4444);">' +
+      '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>' +
+      '<line x1="23" y1="9" x2="17" y2="15"></line>' +
+      '<line x1="17" y1="9" x2="23" y2="15"></line>' +
+      '</svg>';
+  }
+  return '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color: var(--qb-accent, #4ade80);">' +
+    '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>' +
+    '<path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>' +
+    '<path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>' +
+    '</svg>';
+}
+
+// Called by Rust (push_tab_audio_state_to_chrome) whenever a tab's mute or
+// play/pause state changes, so the tab strip updates instantly without a
+// full get_tabs + re-render round-trip - play/pause events can fire often
+// enough (ad transitions, scrubbing) that re-rendering every tab each time
+// would be wasteful.
+window.__qbUpdateTabAudioIcon = function(id, muted, playing) {
+  const btn = document.querySelector('.qb-tab-mute[data-tab-id="' + id + '"]');
+  if (!btn) return;
+  btn.innerHTML = qbHTML(qbSpeakerIconSvg(muted));
+  btn.title = muted ? 'Unmute tab' : 'Mute tab';
+  btn.style.visibility = (playing || muted) ? 'visible' : 'hidden';
+};
+
+async function refreshTabs() {
+    try {
+        const [tabs, activeId] = await tauri.invoke('get_tabs');
+        const tabsEl = document.getElementById('qb-tabs');
+        if (!tabsEl) return;
+        tabsEl.innerHTML = qbHTML("");
+        window.__qbRefreshTabs = refreshTabs;
+
+        // Keep the address bar in sync with whichever tab is actually
+        // active - but never while the user is mid-typing/focused on it.
+        // Placeholder used to be decided once, at chrome.html's own initial
+        // load, using location.href - but that's chrome's own URL (it's a
+        // separate persistent webview), never the active tab's, so it never
+        // actually matched 'home.html' and the placeholder was permanently
+        // blank. This has to be redecided here, every refresh, using the
+        // real active tab from get_tabs instead.
+        const activeTab = tabs.find(t => t.id === activeId);
+        const urlInput = document.getElementById('qb-input');
+        if (urlInput && activeTab && document.activeElement !== urlInput) {
+          const isHome = !activeTab.url || activeTab.url.includes('home.html');
+          const isError = activeTab.url && activeTab.url.includes('error.html');
+          const isSettings = activeTab.url && activeTab.url.includes('settings.html');
+          // Settings used to be left out of isLocal, so its value showed
+          // the full internal address (scheme + self-served loopback
+          // host:port) instead of being blank like the other local pages.
+          const isLocal = isHome || isError || isSettings;
+          urlInput.value = isLocal ? '' : formatUrlForDisplay(activeTab.url);
+          urlInput.placeholder = isHome ? 'Search the web...'
+            : isError ? 'Error'
+            : isSettings ? 'Settings'
+            : '';
+        }
+
+        const tooltip = document.getElementById('qb-cursor-tooltip');
+
+        tabs.forEach((t, index) => {
+          const el = document.createElement('span');
+          el.className = 'qb-tab' + (t.id === activeId ? ' qb-tab-active' : '');
+          el.setAttribute('data-tab-id', t.id);
+          
+          el.style.cssText = "display: inline-flex !important; align-items: center !important; white-space: nowrap !important; max-width: 180px !important; min-width: 90px !important; overflow: hidden !important; box-sizing: border-box !important;";
+
+          const fav = document.createElement('img');
+          fav.style.cssText = "width: 16px !important; height: 16px !important; margin-right: 6px !important; flex-shrink: 0 !important; border-radius: 3px; pointer-events: none; object-fit: contain; vertical-align: middle;";
+          
+          const vectorFallback = "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23666666' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><circle cx='12' cy='12' r='10'></circle><path d='M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20'></path><path d='M2 12h20'></path></svg>";
+          if (t.url && t.url.startsWith('http')) {
+            try {
+                const urlObj = new URL(t.url);
+                fav.src = 'https://icons.duckduckgo.com/ip3/' + urlObj.hostname + '.ico';
+                fav.onerror = () => { fav.src = vectorFallback; };
+            } catch(e) {
+                fav.src = vectorFallback;
+            }
+          } else {
+            fav.src = vectorFallback;
+          }
+          el.appendChild(fav);
+
+          const textNode = document.createElement('span');
+          textNode.style.cssText = "vertical-align: middle; overflow: hidden !important; text-overflow: ellipsis !important; white-space: nowrap !important; flex-grow: 1 !important; flex-shrink: 1 !important; min-width: 0 !important; text-align: left !important; margin-right: 2px !important;";
+          textNode.textContent = t.title || t.url;
+          el.appendChild(textNode);
+
+          // ─── DYNAMIC MOUSE-FOLLOW LISTENERS ───
+          el.addEventListener('mouseenter', (e) => {
+              if (tooltip) {
+                  tooltip.style.left = (e.clientX + 14) + 'px';
+                  tooltip.style.top = (e.clientY + 16) + 'px';
+                  tooltip.textContent = (!t.url || t.url.includes('home.html') || t.url.includes('error.html')) ? 'New Tab' : t.url;
+                  tooltip.style.opacity = '1';
+                  tooltip.style.visibility = 'visible';
+                  tooltip.textContent = (!t.url || t.url.includes('home.html') || t.url.includes('error.html')) ? 'New Tab' : t.url;
+              }
+          });
+          el.addEventListener('mousemove', (e) => {
+              if (tooltip) {
+                  tooltip.style.left = e.clientX + 'px';
+                  tooltip.style.top = e.clientY + 'px';
+              }
+          });
+
+          el.addEventListener('mouseleave', () => {
+              if (tooltip) {
+                  tooltip.style.opacity = '0';
+                  tooltip.style.visibility = 'hidden';
+              }
+          });
+
+          // Fixed-width zone holding the mute icon + close button. Its
+          // width never changes, regardless of whether the mute icon is
+          // actually showing - that's the whole point. Previously the mute
+          // button was `display: none` when hidden, which removes it from
+          // layout entirely, so a tab's content width (and therefore every
+          // tab after it, plus the + button) shifted the instant a video
+          // started/stopped playing. Using `visibility` instead of
+          // `display` keeps its layout box reserved at all times; only its
+          // paint is toggled.
+          const iconZone = document.createElement('span');
+          iconZone.style.cssText = "display: inline-flex !important; align-items: center !important; flex-shrink: 0 !important; margin-left: auto !important; gap: 3px !important; width: 34px !important; justify-content: flex-end !important;";
+
+          // Mute toggle - visible while this tab is actually playing
+          // audio, or is muted (so there's still a way to unmute it after
+          // playback pauses). Space is still reserved either way.
+          const showMuteBtn = t.audio_playing || t.muted;
+          const muteBtn = document.createElement('span');
+          muteBtn.className = 'qb-tab-mute';
+          muteBtn.setAttribute('data-tab-id', t.id);
+          muteBtn.innerHTML = qbHTML(qbSpeakerIconSvg(t.muted));
+          muteBtn.title = t.muted ? 'Unmute tab' : 'Mute tab';
+          muteBtn.style.cssText = "flex-shrink: 0 !important; z-index: 5; width: 12px !important; height: 12px !important; cursor: pointer !important; display: inline-flex !important; align-items: center !important; visibility: " + (showMuteBtn ? "visible" : "hidden") + " !important;";
+          muteBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            tauri.invoke('toggle_tab_mute', { id: t.id }).then(() => {
+              if (window.__qbRefreshTabs) window.__qbRefreshTabs();
+            }).catch(() => {});
+          });
+
+          const close = document.createElement('span');
+          close.className = 'qb-tab-close';
+          close.textContent = '×';
+          close.style.cssText = "vertical-align: middle; flex-shrink: 0 !important; z-index: 5; width: 14px !important; text-align: center !important;";
+          close.addEventListener('click', (e) => {
+            e.stopPropagation();
+            if (tooltip) { tooltip.style.opacity = '0'; tooltip.style.visibility = 'hidden'; }
+            tauri.invoke('close_tab', { id: t.id });
+          });
+
+          iconZone.appendChild(muteBtn);
+          iconZone.appendChild(close);
+          el.appendChild(iconZone);
+
+          el.addEventListener('click', () => {
+            if (t.id !== activeId) tauri.invoke('switch_tab', { id: t.id });
+          });
+
+          tabsEl.appendChild(el);
+        });
+
+        const add = document.createElement('span');
+        add.className = 'qb-tab-add';
+        add.textContent = '+';
+        add.addEventListener('click', () => tauri.invoke('new_tab', { url: null }));
+        tabsEl.appendChild(add);
+
+    } catch (err) {
+        console.error("Tab refresh error caught safely: ", err);
+        try { window.__TAURI__.core.invoke('log_chrome_js_error', { message: 'refreshTabs: ' + (err && err.stack || err) }); } catch (_) {}
+    }
+}
+
+  // Chrome.html is now its own separate document - it has no "current page"
+  // of its own, so it must never report its own document.title/location as
+  // tab data (that used to work only because this script ran INSIDE each
+  // content page). Title/url reporting now happens Rust-side, on each
+  // content webview's page load. All chrome.html needs to do is render
+  // whatever the backend currently has.
+  refreshTabs();
+
+  document.getElementById("qb-input").addEventListener("keydown", async (e) => {
+    if (e.key === "Enter") {
+      let url = e.target.value.trim();
+      if (!url) return;
+      
+      if (!url.startsWith("http") && !url.includes(".")) {
+       const searchUrl = `search.html?q=${encodeURIComponent(url)}`;
+tauri.invoke('navigate', { url: searchUrl }).then(() => {
+          if (window.__qbRefreshTabs) window.__qbRefreshTabs();
+        });
+        return;
+      }
+
+      if (!url.startsWith("http")) url = "https://" + url;
+
+      console.log('[qb-input] about to invoke navigate with', url);
+      tauri.invoke('navigate', { url }).then(() => {
+        console.log('[qb-input] navigate invoke resolved');
+        if (window.__qbRefreshTabs) window.__qbRefreshTabs();
+      }).catch((err) => {
+        console.log('[qb-input] navigate invoke rejected', err);
+        tauri.invoke('trigger_error_screen', {});
+      });
+    }
+  });
+
+  document.getElementById("qb-back").onclick = () => tauri.invoke('nav_back');
+  document.getElementById("qb-fwd").onclick = () => tauri.invoke('nav_forward');
+  document.getElementById("qb-reload").onclick = () => tauri.invoke('reload_tab').catch(() => {});
+
+  document.getElementById("qb-win-min").onclick = () => {
+    window.__TAURI__.window.getCurrentWindow().minimize().catch(() => {});
+  };
+  document.getElementById("qb-win-max").onclick = () => {
+    window.__TAURI__.window.getCurrentWindow().toggleMaximize().catch(() => {});
+  };
+  document.getElementById("qb-win-close").onclick = () => {
+    window.__TAURI__.window.getCurrentWindow().close().catch(() => {});
+  };
+  
+  const offlineToggleEl = document.getElementById('qb-offline-toggle');
+  if (offlineToggleEl) {
+    offlineToggleEl.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      tauri.invoke('toggle_sidebar', { name: 'offline' }).catch(() => {});
+    });
+  }
+
+  // Click handler to open/close the history sidebar (renders in the active
+  // tab's own page now, not chrome - see toggle_sidebar for why).
+  const historyToggleBtn = document.getElementById('qb-history-toggle');
+  if (historyToggleBtn) {
+    historyToggleBtn.onclick = (e) => {
+      e.stopPropagation();
+      tauri.invoke('toggle_sidebar', { name: 'history' }).catch(() => {});
+    };
+  }
+
+  const starBtn = document.getElementById('qb-star-btn');
+  if (starBtn) {
+    starBtn.onclick = (e) => {
+      e.stopPropagation();
+      tauri.invoke('toggle_sidebar', { name: 'bookmarks' }).catch(() => {});
+    };
+  }
+} catch (e) {
+  if (window.__TAURI__ && window.__TAURI__.core) {
+    window.__TAURI__.core.invoke('log_chrome_js_error', { message: 'TOP-LEVEL: ' + (e && e.stack || e) });
+  }
+}
+})();
+
+</script>
+</body>
+</html>

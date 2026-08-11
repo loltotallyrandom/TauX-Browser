@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Browser UI</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            background: rgba(10, 10, 10, 0.98);
+            color: #ffffff;
+            font-family: 'Cascadia Code', 'Fira Code', monospace;
+            font-size: 13px;
+            overflow: hidden;
+            box-sizing: border-box;
+        }
+
+        #qb-chrome {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 8px 16px;
+            background: #111111;
+            border-bottom: 1px solid #222222;
+            height: 58px; /* Locked height for the navbar */
+            box-sizing: border-box;
+        }
+
+        .nav-buttons {
+            display: flex;
+            gap: 12px;
+        }
+
+        .nav-btn {
+            background: transparent;
+            border: 1px solid #333333;
+            color: #888888;
+            padding: 6px 12px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-family: inherit;
+            transition: all 0.2s;
+        }
+
+        .nav-btn:hover {
+            border-color: #4ade80;
+            color: #4ade80;
+            background: rgba(74, 222, 128, 0.05);
+        }
+
+        .url-bar-container {
+            flex: 1;
+            margin: 0 20px;
+            display: flex;
+            align-items: center;
+            background: #1a1a1a;
+            border: 1px solid #2a2a2a;
+            border-radius: 6px;
+            padding: 6px 12px;
+        }
+
+        .url-bar-container:focus-within {
+            border-color: #4ade80;
+        }
+
+        #url-input {
+            width: 100%;
+            background: transparent;
+            border: none;
+            outline: none;
+            color: #ffffff;
+            font-family: inherit;
+            font-size: 13px;
+        }
+
+        .status-badge {
+            color: #4ade80;
+            font-size: 11px;
+            border: 1px solid rgba(74, 222, 128, 0.3);
+            padding: 2px 6px;
+            border-radius: 4px;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="qb-chrome">
+        <div class="nav-buttons">
+            <button class="nav-btn" id="back-btn">←</button>
+            <button class="nav-btn" id="forward-btn">→</button>
+            <button class="nav-btn" id="reload-btn">↻</button>
+        </div>
+
+        <div class="url-bar-container">
+            <input type="text" id="url-input" placeholder="Enter URL or search..." autocomplete="off" spellcheck="false">
+        </div>
+
+        <div class="status-badge">QUARK//CORE</div>
+    </div>
+
+    <script>
+        // We will wire up Tauri's emit / listen channels here 
+        // to pass URLs and commands back and forth to your Rust backend!
+        const urlInput = document.getElementById('url-input');
+
+        urlInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                let targetUrl = urlInput.value.trim();
+                if (targetUrl) {
+                    // Normalize standard searches vs direct links
+                    if (!targetUrl.startsWith('http://') && !targetUrl.startsWith('https://') && targetUrl.includes('.')) {
+                        targetUrl = 'https://' + targetUrl;
+                    } else if (!targetUrl.includes('.')) {
+                        targetUrl = `https://duckduckgo.com/?q=${encodeURIComponent(targetUrl)}`;
+                    }
+                    
+                    // Tell Rust to load this page in the main content frame below!
+                    window.__TAURI__.event.emit('navigate-to', { url: targetUrl });
+                }
+            }
+        });
+    </script>
+</body>
+</html>

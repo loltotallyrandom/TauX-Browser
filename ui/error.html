@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Navigation Failed</title>
+  <style>
+    body {
+      background: #0d0d0d !important;
+      color: #a0a0a0 !important;
+      font-family: 'Cascadia Code', 'Fira Code', monospace !important;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      height: calc(100vh - 74px);
+      margin: 0;
+      overflow: hidden;
+    }
+    .err-card {
+      text-align: center;
+      max-width: 550px;
+      padding: 30px;
+      border: 1px solid #1a1a1a;
+      background: #111;
+      border-radius: 4px;
+    }
+    .err-icon { font-size: 32px; color: #ef4444; margin-bottom: 12px; }
+    h1 { font-size: 18px; font-weight: normal; color: #fff; margin: 0 0 16px 0; border-bottom: 1px solid #222; padding-bottom: 12px; }
+    p { font-size: 13px; line-height: 1.6; margin: 8px 0; }
+    .actions-hint { margin-top: 20px; font-size: 11px; color: #555; }
+  </style>
+</head>
+<body>
+  <div class="err-card">
+    <h1>Navigation Error</h1>
+    <p>QuarkBrowser failed to establish a handshake connection with the host network address.</p>
+    <div class="actions-hint">
+      Verify your connection, domain typography, or press <code style="color:#aaa">Ctrl + R</code> to reload.
+    </div>
+  </div>
+</body>
+</html>

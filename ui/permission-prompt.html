@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+        width: 100%;
+        height: 100%;
+        background: #0d0d0d;
+    }
+    .card {
+        width: 100%;
+        height: 100%;
+        background: #0d0d0d;
+        color: #e8e8e8;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        padding: 14px 16px;
+        border: 1px solid #2a2a2a;
+        position: relative;
+    }
+    .icon {
+        margin-bottom: 4px;
+        color: #ccc;
+    }
+    .icon svg {
+        width: 20px;
+        height: 20px;
+        display: block;
+    }
+    .title {
+        font-size: 13px;
+        font-weight: 600;
+        margin-bottom: 4px;
+        word-break: break-word;
+    }
+    .desc {
+        font-size: 12px;
+        color: #999;
+        line-height: 1.4;
+    }
+    .origin {
+        color: #7fb2d6;
+    }
+    .buttons {
+        display: flex;
+        gap: 8px;
+        margin-top: 10px;
+    }
+    button {
+        flex: 1;
+        padding: 8px;
+        border-radius: 7px;
+        border: 1px solid #2a2a2a;
+        background: #161616;
+        color: #e8e8e8;
+        font-size: 12px;
+        cursor: pointer;
+        font-family: inherit;
+    }
+    button:hover {
+        background: #202020;
+    }
+    button.allow {
+        background: #16241a;
+        border-color: #2a3a2a;
+        color: #7fd68a;
+    }
+    button.allow:hover {
+        background: #1c2e21;
+    }
+    button.deny {
+        background: #241616;
+        border-color: #3a2a2a;
+        color: #d67f7f;
+    }
+    button.deny:hover {
+        background: #2e1c1c;
+    }
+    .close-btn {
+        position: absolute;
+        top: 8px;
+        right: 8px;
+        width: 20px;
+        height: 20px;
+        border: none;
+        background: transparent;
+        color: #666;
+        font-size: 14px;
+        line-height: 1;
+        cursor: pointer;
+        border-radius: 5px;
+        flex: none;
+        padding: 0;
+    }
+    .close-btn:hover {
+        background: #202020;
+        color: #ccc;
+    }
+    .close-btn svg {
+        width: 12px;
+        height: 12px;
+        display: block;
+        margin: 4px;
+    }
+</style>
+</head>
+<body>
+    <div class="card">
+        <button class="close-btn" id="close-btn" title="Dismiss (ask again later)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round">
+                <line x1="18" y1="6" x2="6" y2="18"/>
+                <line x1="6" y1="6" x2="18" y2="18"/>
+            </svg>
+        </button>
+        <div>
+            <div class="icon" id="perm-icon">🔒</div>
+            <div class="title">Permission Request</div>
+            <div class="desc">
+                <span class="origin" id="perm-origin">this site</span>
+                wants to access your <span id="perm-type-desc">device</span>.
+            </div>
+        </div>
+        <div class="buttons">
+            <button class="deny" id="deny-btn">Deny</button>
+            <button class="allow" id="allow-btn">Allow</button>
+        </div>
+    </div>
+
+    <script>
+        const params = new URLSearchParams(window.location.search);
+        const origin = params.get('origin') || '';
+        const permType = params.get('type') || 'other';
+
+        const typeLabels = {
+            media: 'camera/microphone',
+            geolocation: 'location',
+            notifications: 'notifications',
+            other: 'device',
+        };
+
+        const typeIcons = {
+            media: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/>
+                <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
+                <line x1="12" y1="19" x2="12" y2="23"/>
+                <line x1="8" y1="23" x2="16" y2="23"/>
+            </svg>`,
+            geolocation: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/>
+                <circle cx="12" cy="10" r="3"/>
+            </svg>`,
+            notifications: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/>
+                <path d="M13.73 21a2 2 0 0 1-3.46 0"/>
+            </svg>`,
+            other: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="11" width="18" height="11" rx="2"/>
+                <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+            </svg>`,
+        };
+
+        document.getElementById('perm-origin').textContent = origin;
+        document.getElementById('perm-type-desc').textContent = typeLabels[permType] || 'device';
+        document.getElementById('perm-icon').innerHTML = typeIcons[permType] || typeIcons.other;
+
+        function respond(allowed) {
+            window.__TAURI__.core.invoke('resolve_permission_prompt', {
+                origin,
+                permission: permType,
+                allowed,
+            }).catch((e) => console.error('Failed to resolve permission prompt', e));
+        }
+
+        document.getElementById('allow-btn').addEventListener('click', () => respond(true));
+        document.getElementById('deny-btn').addEventListener('click', () => respond(false));
+        document.getElementById('close-btn').addEventListener('click', () => {
+            window.__TAURI__.core.invoke('dismiss_permission_prompt')
+                .catch((e) => console.error('Failed to dismiss permission prompt', e));
+        });
+    </script>
+</body>
+</html>

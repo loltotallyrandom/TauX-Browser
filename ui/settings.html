@@ -1,0 +1,2677 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Settings</title>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+
+        body {
+            background-color: #0d0d0d;
+            color: #ffffff;
+            font-family: 'Fira Code', monospace;
+            min-height: 100vh;
+            padding: 40px 5%;
+        }
+
+        #header {
+            display: flex;
+            align-items: center;
+            gap: 16px;
+            margin-bottom: 32px;
+            border-bottom: 1px solid #1a1a1a;
+            padding-bottom: 20px;
+        }
+
+        #back-btn {
+            background: #0a0a0a;
+            border: 1px solid #1a1a1a;
+            color: #808080;
+            width: 36px;
+            height: 36px;
+            border-radius: 10px;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: color 0.2s, border-color 0.2s, background 0.2s;
+        }
+        #back-btn:hover { color: #fff; border-color: #2a2a2a; background: #161616; }
+
+        #passwords-btn {
+            background: #0a0a0a;
+            border: 1px solid #1a1a1a;
+            color: #808080;
+            width: 36px;
+            height: 36px;
+            border-radius: 10px;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: color 0.2s, border-color 0.2s, background 0.2s;
+            margin-left: auto;
+        }
+        #passwords-btn:hover { color: #4ade80; border-color: #2a3a2a; background: #0f150f; }
+
+        #header h1 {
+            font-size: 1rem;
+            color: #808080;
+            letter-spacing: 3px;
+            text-transform: uppercase;
+        }
+
+        #tab-bar {
+            display: flex;
+            gap: 20px;
+            margin-bottom: 32px;
+        }
+        .tab-btn {
+            background: transparent;
+            border: none;
+            border-bottom: 2px solid transparent;
+            color: #808080;
+            padding: 4px 2px;
+            cursor: pointer;
+            font-family: inherit;
+            font-size: 12px;
+            letter-spacing: 1px;
+            text-transform: uppercase;
+            transition: border-color 0.2s, color 0.2s;
+        }
+        .tab-btn:hover {
+            color: #c8c8c8;
+        }
+        .tab-btn.active {
+            color: #fff;
+            border-bottom-color: #808080;
+        }
+
+        .tab-panel {
+            display: none;
+        }
+        .tab-panel.active {
+            display: block;
+        }
+
+        .placeholder-panel {
+            color: #555;
+            font-size: 13px;
+            border: 1px dashed #1a1a1a;
+            border-radius: 12px;
+            padding: 40px;
+            text-align: center;
+            max-width: 1650px;
+        }
+
+        .settings-layout {
+            display: flex;
+            gap: 56px;
+            max-width: 1650px;
+        }
+
+        .settings-panel {
+            flex: 0 0 320px;
+        }
+
+        .settings-section {
+            margin-bottom: 28px;
+        }
+
+        .settings-section h2 {
+            font-size: 11px;
+            color: #555;
+            letter-spacing: 2px;
+            text-transform: uppercase;
+            margin-bottom: 14px;
+        }
+
+        .toggle-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 16px;
+            background: #0a0a0a;
+            border: 1px solid #161616;
+            border-radius: 10px;
+            padding: 12px 16px;
+        }
+        .toggle-row .toggle-label {
+            font-size: 13px;
+            color: #c8c8c8;
+        }
+        .toggle-row .toggle-desc {
+            font-size: 11px;
+            color: #555;
+            margin-top: 3px;
+        }
+        .field-desc {
+            font-size: 11px;
+            color: #555;
+            margin-top: 8px;
+        }
+        .toggle-switch {
+            position: relative;
+            width: 42px;
+            height: 24px;
+            flex-shrink: 0;
+        }
+        .toggle-switch input {
+            opacity: 0;
+            width: 0;
+            height: 0;
+        }
+        .toggle-slider {
+            position: absolute;
+            cursor: pointer;
+            inset: 0;
+            background: #222;
+            border: 1px solid #2a2a2a;
+            border-radius: 999px;
+            transition: background 0.2s, border-color 0.2s;
+        }
+        .toggle-slider::before {
+            content: "";
+            position: absolute;
+            width: 16px;
+            height: 16px;
+            left: 3px;
+            top: 3px;
+            background: #888;
+            border-radius: 50%;
+            transition: transform 0.2s, background 0.2s;
+        }
+        .toggle-switch input:checked + .toggle-slider {
+            background: rgba(74, 222, 128, 0.15);
+            border-color: #4ade80;
+        }
+        .toggle-switch input:checked + .toggle-slider::before {
+            transform: translateX(18px);
+            background: #4ade80;
+        }
+
+        .custom-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 16px;
+            background: #0a0a0a;
+            border: 1px solid #161616;
+            border-radius: 10px;
+            padding: 12px 16px;
+            cursor: pointer;
+            transition: background 0.2s, border-color 0.2s;
+        }
+        .custom-row:hover {
+            background: #131313;
+            border-color: #222;
+        }
+        .custom-row span {
+            font-size: 13px;
+            color: #c8c8c8;
+            pointer-events: none;
+        }
+        .color-swatch {
+            width: 44px;
+            height: 25px;
+            border-radius: 8px;
+            border: 1px solid #333;
+            box-shadow: inset 0 0 0 1px rgba(0,0,0,0.3);
+            pointer-events: none;
+        }
+
+        .custom-actions {
+            display: flex;
+            gap: 10px;
+            margin-top: 8px;
+        }
+        .custom-actions button {
+            background: #0a0a0a;
+            color: #fff;
+            border: 1px solid #1a1a1a;
+            padding: 9px 18px;
+            border-radius: 10px;
+            cursor: pointer;
+            font-family: 'Fira Code', monospace;
+            font-size: 12px;
+            transition: background 0.2s, border-color 0.2s;
+        }
+        .custom-actions button:hover { background: #161616; }
+        .custom-actions .reset-btn { border-color: #3a1a1a; }
+        .custom-actions .reset-btn:hover { background: #1a0d0d; }
+
+        .wallpaper-row {
+            display: flex;
+            gap: 10px;
+        }
+        .wallpaper-row button {
+            background: #0a0a0a;
+            color: #fff;
+            border: 1px solid #1a1a1a;
+            padding: 10px 18px;
+            border-radius: 10px;
+            cursor: pointer;
+            font-family: 'Fira Code', monospace;
+            font-size: 12px;
+            transition: background 0.2s;
+        }
+        .wallpaper-row button:hover { background: #161616; }
+        .wallpaper-row .clear-btn { border-color: #3a1a1a; }
+        .wallpaper-row .clear-btn:hover { background: #1a0d0d; }
+
+        .slider-row {
+            background: #0a0a0a;
+            border: 1px solid #161616;
+            border-radius: 10px;
+            padding: 12px 16px;
+            margin-bottom: 16px;
+        }
+        .slider-row .slider-label-row {
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 10px;
+        }
+        .slider-row span {
+            font-size: 13px;
+            color: #c8c8c8;
+        }
+        .slider-row span.slider-value {
+            color: #777;
+            font-size: 12px;
+        }
+        .slider-row input[type="range"] {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 100%;
+            height: 4px;
+            border-radius: 2px;
+            background: #222;
+            outline: none;
+            cursor: pointer;
+        }
+        .slider-row input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            width: 16px;
+            height: 16px;
+            border-radius: 50%;
+            background: #fff;
+            cursor: pointer;
+            box-shadow: 0 0 0 1px rgba(0,0,0,0.4);
+        }
+
+        .select-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 16px;
+            background: #0a0a0a;
+            border: 1px solid #161616;
+            border-radius: 10px;
+            padding: 12px 16px;
+        }
+        .select-row span {
+            font-size: 13px;
+            color: #c8c8c8;
+        }
+        .select-row select {
+            -webkit-appearance: none;
+            -moz-appearance: none;
+            appearance: none;
+            background-color: #1a1a1a;
+            background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23808080' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='m6 9 6 6 6-6'/></svg>");
+            background-repeat: no-repeat;
+            background-position: right 10px center;
+            background-size: 12px;
+            border: 1px solid #2a2a2a;
+            border-radius: 8px;
+            color: #fff;
+            font-size: 12px;
+            padding: 6px 26px 6px 10px;
+            outline: none;
+            cursor: pointer;
+            font-family: inherit;
+        }
+        .select-row select:focus {
+            border-color: #3a3a3a;
+        }
+        .select-row select option {
+            background: #1a1a1a;
+            color: #fff;
+        }
+        .site-perm-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 10px;
+            background: #0a0a0a;
+            border: 1px solid #161616;
+            border-radius: 10px;
+            padding: 12px 16px;
+        }
+        .site-perm-info {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            min-width: 0;
+        }
+        .site-perm-favicon-box {
+            width: 36px;
+            height: 36px;
+            border-radius: 10px;
+            flex-shrink: 0;
+            background: #161616;
+            border: 1px solid #262626;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            overflow: hidden;
+        }
+        .site-perm-favicon {
+            width: 20px;
+            height: 20px;
+            object-fit: contain;
+        }
+        .site-perm-text {
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+            min-width: 0;
+        }
+        .site-perm-origin {
+            font-size: 13px;
+            color: #c8c8c8;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+        .site-perm-tags {
+            display: flex;
+            gap: 6px;
+            flex-wrap: wrap;
+        }
+        .site-perm-tag {
+            font-size: 11px;
+            padding: 2px 8px;
+            border-radius: 6px;
+            border: 1px solid #2a2a2a;
+        }
+        .site-perm-tag.allow {
+            color: #7fd68a;
+            border-color: #2a3a2a;
+        }
+        .site-perm-tag.deny {
+            color: #d67f7f;
+            border-color: #3a2a2a;
+        }
+        .site-perm-remove-btn {
+            background: #1a0d0d;
+            border: 1px solid #3a1a1a;
+            color: #d67f7f;
+            font-size: 12px;
+            padding: 6px 14px;
+            border-radius: 8px;
+            cursor: pointer;
+            font-family: inherit;
+            flex-shrink: 0;
+            margin-left: 12px;
+        }
+        .site-perm-remove-btn:hover {
+            background: #2a1414;
+        }
+        .site-perm-empty {
+            font-size: 13px;
+            color: #666;
+            padding: 12px 16px;
+        }
+
+        /* ─── Custom Color Picker ─── */
+        #color-picker-popup {
+            display: none;
+            position: absolute;
+            z-index: 1000;
+            background: #0e0e0e;
+            border: 1px solid #222;
+            border-radius: 14px;
+            padding: 16px;
+            width: 240px;
+            box-shadow: 0 16px 40px rgba(0,0,0,0.6);
+        }
+        #sv-canvas-wrap {
+            position: relative;
+            width: 100%;
+            height: 160px;
+            border-radius: 10px;
+            overflow: hidden;
+            cursor: crosshair;
+            margin-bottom: 14px;
+        }
+        #sv-canvas {
+            width: 100%;
+            height: 100%;
+            display: block;
+        }
+        #sv-cursor {
+            position: absolute;
+            width: 14px;
+            height: 14px;
+            border-radius: 50%;
+            border: 2px solid #fff;
+            box-shadow: 0 0 0 1px rgba(0,0,0,0.4);
+            transform: translate(-50%, -50%);
+            pointer-events: none;
+        }
+        #hue-slider-wrap {
+            position: relative;
+            width: 100%;
+            height: 16px;
+            border-radius: 8px;
+            margin-bottom: 14px;
+            cursor: pointer;
+            background: linear-gradient(to right,
+                #ff0000, #ffff00, #00ff00, #00ffff, #0000ff, #ff00ff, #ff0000);
+        }
+        #hue-cursor {
+            position: absolute;
+            top: 50%;
+            width: 16px;
+            height: 16px;
+            border-radius: 50%;
+            border: 2px solid #fff;
+            box-shadow: 0 0 0 1px rgba(0,0,0,0.4);
+            transform: translate(-50%, -50%);
+            pointer-events: none;
+            background: transparent;
+        }
+        .picker-bottom-row {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        #hex-preview {
+            width: 30px;
+            height: 30px;
+            border-radius: 8px;
+            border: 1px solid #222;
+            flex-shrink: 0;
+        }
+        #hex-input {
+            flex: 1;
+            background: #1a1a1a;
+            border: 1px solid #2a2a2a;
+            border-radius: 8px;
+            color: #fff;
+            font-family: 'Fira Code', monospace;
+            font-size: 13px;
+            padding: 7px 2px;
+            outline: none;
+            text-transform: uppercase;
+        }
+        #hex-input:focus { border-color: #3a3a3a; }
+
+        /* ─── Live Preview ─── */
+        .preview-panel {
+            flex: 1.2;
+        }
+
+        .preview-panel h2 {
+            font-size: 11px;
+            color: #555;
+            letter-spacing: 2px;
+            text-transform: uppercase;
+            margin-bottom: 14px;
+        }
+
+        .preview-frame {
+            background: #0d0d0d;
+            background-size: cover;
+            background-position: center;
+            background-repeat: no-repeat;
+            border: 1px solid #161616;
+            border-radius: 14px;
+            width: 100%;
+            aspect-ratio: 16 / 9;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 26px;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .preview-logo {
+            width: 64px;
+            height: 64px;
+            border-radius: 50%;
+            background: #2a2a2a;
+            object-fit: cover;
+            display: block;
+        }
+        .preview-title {
+            font-size: 18px;
+            font-weight: bold;
+            letter-spacing: 3px;
+            text-transform: uppercase;
+            color: var(--preview-text-color, #ffffff);
+            opacity: 0.7;
+            text-shadow:
+                0 0 var(--preview-title-glow-size, 10px) var(--preview-title-glow-color, #ffffff),
+                0 0 calc(var(--preview-title-glow-size, 10px) * 2) var(--preview-title-glow-color, #ffffff);
+        }
+        .preview-search {
+            display: flex;
+            align-items: center;
+            background: var(--preview-search-bg, #1a1a1a);
+            border: 1px solid var(--preview-accent-color, #4ade80);
+            box-shadow: 0 0 var(--preview-glow-size, 10px) var(--preview-accent-color, #4ade80);
+            border-radius: 18px;
+            padding: 7px 16px;
+            width: 280px;
+        }
+        .preview-search .search-icon {
+            color: #555;
+            font-size: 13px;
+            margin-right: 8px;
+        }
+        .preview-search span.placeholder {
+            color: var(--preview-placeholder, #555);
+            font-size: 11px;
+            font-family: var(--preview-search-font, 'Cascadia Code'), monospace;
+        }
+
+        .search-preview-frame {
+            background: #0d0d0d;
+            background-size: cover;
+            background-position: center;
+            background-repeat: no-repeat;
+            border: 1px solid #161616;
+            border-radius: 14px;
+            width: 100%;
+            aspect-ratio: 16 / 9;
+            display: flex;
+            flex-direction: column;
+            justify-content: flex-start;
+            align-items: stretch;
+            gap: 16px;
+            padding: 22px 26px;
+            position: relative;
+            overflow: hidden;
+        }
+        .search-preview-header {
+            display: flex;
+            align-items: center;
+            gap: 16px;
+            padding-bottom: 18px;
+            border-bottom: 1px solid #161616;
+        }
+        .search-preview-logo {
+            color: #808080;
+            font-size: 12px;
+            letter-spacing: 2px;
+            text-transform: uppercase;
+            flex-shrink: 0;
+        }
+        .search-preview-box {
+            display: flex;
+            align-items: center;
+            border: 1px solid #2a2a2a;
+            border-radius: 20px;
+            padding: 7px 14px;
+            width: 380px;
+            flex-shrink: 0;
+        }
+        .search-preview-box .search-icon {
+            color: #555;
+            font-size: 14px;
+            margin-right: 8px;
+        }
+        .search-preview-box .placeholder {
+            font-size: 12px;
+        }
+        .search-preview-ai-box {
+            border: 1px solid #161616;
+            border-left: 3px solid #4ade80;
+            border-radius: 6px;
+            padding: 14px 18px;
+        }
+        .search-preview-ai-label {
+            font-size: 9px;
+            letter-spacing: 2px;
+            color: #4ade80;
+            opacity: 0.6;
+            text-transform: uppercase;
+            margin-bottom: 6px;
+        }
+        .search-preview-ai-btn {
+            background: #111;
+            border: 1px solid #2a2a2a;
+            color: #4ade80;
+            padding: 5px 12px;
+            border-radius: 999px;
+            font-size: 10px;
+            letter-spacing: 1px;
+            flex-shrink: 0;
+        }
+        #ai-cursor-preview {
+            color: #4ade80;
+            margin-left: 2px;
+        }
+        .search-preview-ai-more-btn {
+            margin-top: 10px;
+            display: inline-block;
+            background: transparent;
+            border: 1px solid #2a2a2a;
+            color: #4ade80;
+            padding: 4px 10px;
+            border-radius: 4px;
+            font-size: 10px;
+            letter-spacing: 1px;
+        }
+        .search-preview-pagination {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 14px;
+            margin-top: 16px;
+            padding-top: 16px;
+            border-top: 1px solid #1a1a1a;
+        }
+        .search-preview-page-btn {
+            background: #1a1a1a;
+            border: 1px solid #1a1a1a;
+            color: #4ade80;
+            padding: 4px 10px;
+            border-radius: 4px;
+            font-size: 14px;
+        }
+        .search-preview-tabs {
+            display: flex;
+            gap: 16px;
+            margin-bottom: 14px;
+        }
+        .search-preview-tab {
+            color: #808080;
+            font-size: 11px;
+            letter-spacing: 0.5px;
+            padding-bottom: 4px;
+            border-bottom: 2px solid transparent;
+        }
+        .search-preview-tab-active {
+            color: #4ade80;
+            border-bottom-color: #4ade80;
+        }
+        .search-preview-page-indicator {
+            color: #555;
+            font-size: 11px;
+        }
+        #ai-text-preview {
+            font-size: 11px;
+            line-height: 1.6;
+        }
+        .search-preview-result {
+            margin-bottom: 8px;
+        }
+        .search-preview-result-title {
+            color: #4ade80;
+            font-size: 12px;
+            font-weight: bold;
+            margin-bottom: 2px;
+        }
+        .search-preview-result-url {
+            color: #4ade80;
+            opacity: 0.4;
+            font-size: 9px;
+            margin-bottom: 4px;
+        }
+        .search-preview-result-snippet {
+            font-size: 11px;
+            line-height: 1.4;
+        }
+
+        /* ─── Browser Chrome preview ─── */
+        .chrome-theme-layout {
+            display: flex;
+            flex-direction: column;
+            gap: 32px;
+            max-width: 1650px;
+        }
+        .chrome-row {
+            display: flex;
+            gap: 56px;
+            align-items: flex-start;
+        }
+        .chrome-mini-panel {
+            flex: 0 0 320px;
+        }
+        .chrome-mini-preview {
+            flex: 1.2;
+            margin-top: 28px;
+        }
+        .chrome-preview-frame {
+            background: var(--qb-bg-primary, #111111);
+            border: 1px solid var(--qb-border, #222222);
+            border-radius: 10px;
+            width: 100%;
+            overflow: hidden;
+            font-family: 'Fira Code', monospace;
+            font-size: 13px;
+        }
+        .chrome-preview-tabs {
+            background: var(--qb-bg-primary, #111111);
+            padding: 6px 10px 0;
+            display: flex;
+            align-items: flex-end;
+            gap: 2px;
+            border-bottom: 1px solid var(--qb-border, #222222);
+        }
+        .chrome-preview-tab {
+            padding: 4px 14px;
+            border-radius: 3px 3px 0 0;
+            background: var(--qb-bg-secondary, #1a1a1a);
+            color: var(--qb-text, #c8c8c8);
+            font-size: 12px;
+        }
+        .chrome-preview-tab-active {
+            background: var(--qb-bg-active, #0d0d0d);
+            color: var(--qb-text-bright, #ffffff);
+        }
+        .chrome-preview-tab-add {
+            color: var(--qb-text-faint, #444444);
+            padding: 4px 8px;
+            align-self: center;
+        }
+        .chrome-preview-navbar {
+            background: var(--qb-bg-primary, #111111);
+            padding: 8px 10px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            border-bottom: 1px solid var(--qb-border-soft, #1e1e1e);
+        }
+        .chrome-preview-icon {
+            color: var(--qb-text-dim, #555555);
+            font-size: 14px;
+        }
+        .chrome-preview-history-icon {
+            color: var(--qb-history-icon, #555555);
+            font-size: 11px;
+            position: relative;
+            top: 2px;
+        }
+        .chrome-preview-archive-icon {
+         color: var(--qb-archive-icon, #888888);
+         font-size: 17px;
+         line-height: 1;
+         position: relative;
+         top: 2px;
+        }
+        .chrome-preview-urlbar {
+            flex: 1;
+            background: var(--qb-bg-secondary, #1a1a1a);
+            border: 1px solid var(--qb-border-2, #2a2a2a);
+            border-radius: 4px;
+            padding: 5px 10px;
+            display: flex;
+            gap: 4px;
+        }
+        .chrome-preview-scheme { color: var(--qb-accent, #4ade80); font-size: 12px; }
+        .chrome-preview-url-text { color: var(--qb-text, #c8c8c8); font-size: 12px; }
+        .chrome-preview-star { color: var(--qb-star-default, #696969); font-size: 24px; line-height: 1; }
+        .chrome-preview-body {
+            background: var(--qb-bg-elevated, #151515);
+            padding: 18px 16px;
+            display: flex;
+            flex-direction: column;
+            align-items: flex-start;
+            gap: 12px;
+        }
+        .sidebar-preview-frame {
+            border: 1px solid var(--qb-border, #222222);
+            border-radius: 10px;
+            width: 100%;
+            max-width: 340px;
+            min-height: 420px;
+            overflow: hidden;
+            font-family: 'Fira Code', monospace;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+        }
+        .sidebar-preview-header-row {
+            padding: 16px 18px;
+            border-bottom: 1px solid var(--qb-border, #222222);
+            font-weight: bold;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .sidebar-preview-header-title { color: var(--qb-accent, #4ade80); font-size: 18px; }
+        .sidebar-preview-header-icon { color: var(--qb-text-dim, #555555); font-size: 18px; }
+        .sidebar-preview-addrow {
+            padding: 14px 18px;
+            color: var(--qb-accent, #4ade80);
+            font-weight: bold;
+            text-align: center;
+            background: var(--qb-bg-elevated, #151515);
+            border-bottom: 1px solid var(--qb-bg-secondary, #1a1a1a);
+            font-size: 15px;
+            cursor: pointer;
+        }
+        .sidebar-preview-saverow {
+            margin: 14px 18px 4px;
+            background: var(--qb-bg-secondary, #1a1a1a);
+            border: 1px solid var(--qb-border-3, #333333);
+            color: var(--qb-accent, #4ade80);
+            padding: 9px 12px;
+            border-radius: 5px;
+            text-align: center;
+            font-size: 14px;
+            font-weight: bold;
+            cursor: pointer;
+        }
+        .sidebar-preview-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 14px 18px;
+            color: var(--qb-text, #cccccc);
+            font-size: 15px;
+            border-bottom: 1px solid var(--qb-bg-secondary, #1a1a1a);
+            cursor: pointer;
+            transition: background 0.15s, color 0.15s;
+        }
+        .sidebar-preview-row:last-child { border-bottom: none; }
+        .bookmarks-preview-frame .sidebar-preview-row { color: var(--qb-bookmarks-sidebar-text, #cccccc); }
+        .history-preview-frame .sidebar-preview-row { color: var(--qb-history-sidebar-text, #cccccc); }
+        .offline-preview-frame .sidebar-preview-row { color: var(--qb-offline-sidebar-text, #cccccc); }
+        .sidebar-preview-row:hover {
+            background: var(--qb-bg-tertiary, #1c1c1c);
+            color: var(--qb-text-bright, #ffffff);
+        }
+        .sidebar-preview-favicon {
+            width: 18px;
+            height: 18px;
+            margin-right: 12px;
+            border-radius: 3px;
+            flex-shrink: 0;
+            background: var(--qb-text-dim, #555555);
+        }
+        .sidebar-preview-text {
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            flex-grow: 1;
+            margin-right: 10px;
+        }
+        .sidebar-preview-rename {
+            color: var(--qb-text-dim, #555555);
+            padding: 0 6px;
+            font-size: 15px;
+        }
+        .sidebar-preview-rename:hover { color: var(--qb-accent, #4ade80); }
+        .sidebar-preview-del {
+            color: var(--qb-text-dim, #555555);
+            font-weight: bold;
+            font-size: 17px;
+            padding: 0 6px;
+        }
+        .sidebar-preview-del:hover { color: var(--qb-danger, #ef4444); }
+        .bookmarks-preview-frame { background: var(--qb-bookmarks-sidebar-bg, #111111); }
+        .history-preview-frame { background: var(--qb-history-sidebar-bg, #111111); }
+        .offline-preview-frame { background: var(--qb-offline-sidebar-bg, #111111); }
+        .chrome-preview-key {
+            background: var(--qb-bg-secondary, #1a1a1a);
+            border: 1px solid var(--qb-border-3, #333333);
+            color: var(--qb-accent, #4ade80);
+            padding: 3px 8px;
+            border-radius: 4px;
+            font-size: 11px;
+        }
+        .chrome-preview-danger { color: var(--qb-danger, #ef4444); font-size: 12px; }
+        .chrome-preview-mark {
+            background: var(--qb-warn, #facc15);
+            color: #000;
+            border-radius: 2px;
+            font-size: 12px;
+            padding: 0 2px;
+        }
+        .chrome-preview-row {
+            color: var(--qb-text-secondary, #aaaaaa);
+            font-size: 12px;
+            background: var(--qb-bg-tertiary, #1c1c1c);
+            padding: 6px 10px;
+            border-radius: 4px;
+            width: 100%;
+            box-sizing: border-box;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="header">
+        <button id="back-btn" title="Back">
+            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="m12 19-7-7 7-7"/><path d="M19 12H5"/>
+            </svg>
+        </button>
+        <h1>Settings</h1>
+        <button id="passwords-btn" title="Saved Passwords">
+            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="7" cy="12" r="4"/>
+                <line x1="11" y1="12" x2="21" y2="12"/>
+                <line x1="17" y1="12" x2="17" y2="16"/>
+                <line x1="21" y1="12" x2="21" y2="15"/>
+            </svg>
+        </button>
+    </div>
+
+    <div id="tab-bar">
+        <button class="tab-btn active" data-tab="home">Home Page</button>
+        <button class="tab-btn" data-tab="search">Search Screen</button>
+        <button class="tab-btn" data-tab="chrome">Browser Chrome</button>
+        <button class="tab-btn" data-tab="sidebars">Sidebars</button>
+        <button class="tab-btn" data-tab="preferences">Preferences</button>
+    </div>
+
+    <div class="tab-panel active" id="tab-home">
+    <div class="settings-layout">
+        <div class="settings-panel">
+            <div class="settings-section">
+                <h2>Title</h2>
+                <div class="custom-row" id="text-color-row" data-target="text">
+                    <span>Text Color</span>
+                    <div class="color-swatch" id="text-color-swatch" style="background:#ffffff;"></div>
+                </div>
+                <div class="custom-row" id="titleglow-color-row" data-target="titleGlow">
+                    <span>Glow Color</span>
+                    <div class="color-swatch" id="titleglow-color-swatch" style="background:#ffffff;"></div>
+                </div>
+                <div class="slider-row">
+                    <div class="slider-label-row">
+                        <span>Glow Intensity</span>
+                        <span class="slider-value" id="title-glow-value">50%</span>
+                    </div>
+                    <input type="range" id="title-glow-slider" min="0" max="100" value="50">
+                </div>
+            </div>
+
+            <div class="settings-section">
+                <h2>Search Box</h2>
+                <div class="custom-row" id="searchbg-color-row" data-target="searchbg">
+                    <span>Box Color</span>
+                    <div class="color-swatch" id="searchbg-color-swatch" style="background:#1a1a1a;"></div>
+                </div>
+                <div class="custom-row" id="searchtext-color-row" data-target="searchText">
+                    <span>Text Color</span>
+                    <div class="color-swatch" id="searchtext-color-swatch" style="background:#c8c8c8;"></div>
+                </div>
+                <div class="custom-row" id="placeholder-color-row" data-target="placeholder">
+                    <span>Placeholder Color</span>
+                    <div class="color-swatch" id="placeholder-color-swatch" style="background:#555555;"></div>
+                </div>
+                <div class="custom-row" id="accent-color-row" data-target="accent">
+                    <span>Glow Color</span>
+                    <div class="color-swatch" id="accent-color-swatch" style="background:#4ade80;"></div>
+                </div>
+                <div class="slider-row">
+                    <div class="slider-label-row">
+                        <span>Glow Intensity</span>
+                        <span class="slider-value" id="glow-value">50%</span>
+                    </div>
+                    <input type="range" id="glow-slider" min="0" max="100" value="50">
+                </div>
+                <div class="select-row">
+                    <span>Font</span>
+                    <select id="font-select">
+                        <option value="'Cascadia Code', monospace">Cascadia Code</option>
+                        <option value="'Fira Code', monospace">Fira Code</option>
+                        <option value="'JetBrains Mono', monospace">JetBrains Mono</option>
+                        <option value="'Source Code Pro', monospace">Source Code Pro</option>
+                        <option value="'Courier New', monospace">Courier New</option>
+                        <option value="'Inter', sans-serif">Inter</option>
+                        <option value="'Helvetica Neue', sans-serif">Helvetica Neue</option>
+                        <option value="'Arial', sans-serif">Arial</option>
+                        <option value="'Segoe UI', sans-serif">Segoe UI</option>
+                        <option value="'Roboto', sans-serif">Roboto</option>
+                        <option value="'Georgia', serif">Georgia</option>
+                        <option value="'Times New Roman', serif">Times New Roman</option>
+                        <option value="'Palatino', serif">Palatino</option>
+                    </select>
+                </div>
+            </div>
+
+            <div class="settings-section">
+                <h2>Wallpaper</h2>
+                <div class="wallpaper-row">
+                    <button id="image-menu-btn">Choose Image</button>
+                    <button class="clear-btn" id="clear-wallpaper-btn">Clear</button>
+                </div>
+            </div>
+
+            <div class="custom-actions">
+                <button class="reset-btn" id="reset-theme-btn">Reset All</button>
+            </div>
+        </div>
+
+        <div class="preview-panel">
+            <h2>Preview</h2>
+            <div class="preview-frame" id="preview-frame">
+                <img class="preview-logo" src="data:image/png;base64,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" alt="Logo">
+                <div class="preview-title">QUARK BROWSER</div>
+                <div class="preview-search">
+                    <span class="search-icon">⌕</span>
+                    <span class="placeholder">Search the web...</span>
+                </div>
+            </div>
+        </div>
+    </div>
+    </div>
+
+    <div class="tab-panel" id="tab-search">
+        <div class="settings-layout">
+            <div class="settings-panel">
+                <div class="settings-section">
+                    <h2>Search Box</h2>
+                    <div class="custom-row" id="searchbox-color-row" data-target="searchBoxColor">
+                        <span>Background Color</span>
+                        <div class="color-swatch" id="searchbox-color-swatch" style="background:#1a1a1a;"></div>
+                    </div>
+                    <div class="slider-row">
+                        <div class="slider-label-row">
+                            <span>Background Opacity</span>
+                            <span class="slider-value" id="searchbox-opacity-value">100%</span>
+                        </div>
+                        <input type="range" id="searchbox-opacity-slider" min="0" max="100" value="100">
+                    </div>
+                    <div class="custom-row" id="searchbox-glow-color-row" data-target="glowColor">
+                        <span>Glow Color</span>
+                        <div class="color-swatch" id="searchbox-glow-color-swatch" style="background:#4ade80;"></div>
+                    </div>
+                    <div class="slider-row">
+                        <div class="slider-label-row">
+                            <span>Glow Intensity</span>
+                            <span class="slider-value" id="searchbox-glow-value">50%</span>
+                        </div>
+                        <input type="range" id="searchbox-glow-slider" min="0" max="100" value="50">
+                    </div>
+                </div>
+
+                <div class="settings-section">
+                    <h2>AI Answer Box</h2>
+                    <div class="custom-row" id="aibg-color-row" data-target="aiBg">
+                        <span>Background Color</span>
+                        <div class="color-swatch" id="aibg-color-swatch" style="background:#111111;"></div>
+                    </div>
+                    <div class="slider-row">
+                        <div class="slider-label-row">
+                            <span>Background Opacity</span>
+                            <span class="slider-value" id="aibg-opacity-value">100%</span>
+                        </div>
+                        <input type="range" id="aibg-opacity-slider" min="0" max="100" value="100">
+                    </div>
+                    <div class="custom-row" id="aitext-color-row" data-target="aiTextColor">
+                        <span>Text Color</span>
+                        <div class="color-swatch" id="aitext-color-swatch" style="background:#c8c8c8;"></div>
+                    </div>
+                </div>
+
+                <div class="settings-section">
+                    <h2>Search Results</h2>
+                    <div class="custom-row" id="resulttitle-color-row" data-target="resultTitleColor">
+                        <span>Title Color</span>
+                        <div class="color-swatch" id="resulttitle-color-swatch" style="background:#4ade80;"></div>
+                    </div>
+                    <div class="custom-row" id="resulturl-color-row" data-target="resultUrlColor">
+                        <span>URL Color</span>
+                        <div class="color-swatch" id="resulturl-color-swatch" style="background:#4ade80;"></div>
+                    </div>
+                    <div class="custom-row" id="resultstext-color-row" data-target="resultsTextColor">
+                        <span>Text Color</span>
+                        <div class="color-swatch" id="resultstext-color-swatch" style="background:#a0a0a0;"></div>
+                    </div>
+                </div>
+
+                <div class="settings-section">
+                    <h2>Buttons &amp; AI Box</h2>
+                    <div class="custom-row" id="pagination-color-row" data-target="paginationColor">
+                        <span>Pagination Buttons</span>
+                        <div class="color-swatch" id="pagination-color-swatch" style="background:#4ade80;"></div>
+                    </div>
+                    <div class="custom-row" id="aibtn-color-row" data-target="aiBtnColor">
+                        <span>AI Button (top right)</span>
+                        <div class="color-swatch" id="aibtn-color-swatch" style="background:#4ade80;"></div>
+                    </div>
+                    <div class="custom-row" id="aiboxaccent-color-row" data-target="aiBoxAccent">
+                        <span>AI Box Border</span>
+                        <div class="color-swatch" id="aiboxaccent-color-swatch" style="background:#4ade80;"></div>
+                    </div>
+                    <div class="custom-row" id="ailabel-color-row" data-target="aiLabelColor">
+                        <span>AI Box Label</span>
+                        <div class="color-swatch" id="ailabel-color-swatch" style="background:#4ade80;"></div>
+                    </div>
+                    <div class="custom-row" id="aicursor-color-row" data-target="aiCursorColor">
+                        <span>AI Box Cursor</span>
+                        <div class="color-swatch" id="aicursor-color-swatch" style="background:#4ade80;"></div>
+                    </div>
+                    <div class="custom-row" id="aimorebtn-color-row" data-target="aiMoreBtnColor">
+                        <span>AI Box "Continue in Charm" Button</span>
+                        <div class="color-swatch" id="aimorebtn-color-swatch" style="background:#4ade80;"></div>
+                    </div>
+                </div>
+
+                <div class="settings-section">
+                    <h2>Web / Images Tabs</h2>
+                    <div class="custom-row" id="searchtabunderline-color-row" data-target="searchTabUnderline">
+                        <span>Tab Underline Color</span>
+                        <div class="color-swatch" id="searchtabunderline-color-swatch" style="background:#4ade80;"></div>
+                    </div>
+                    <div class="custom-row" id="imagesidebarbg-color-row" data-target="imageSidebarBg">
+                        <span>Image Viewer Sidebar Background</span>
+                        <div class="color-swatch" id="imagesidebarbg-color-swatch" style="background:#111111;"></div>
+                    </div>
+                    <div class="custom-row" id="spinner-color-row" data-target="spinnerColor">
+                        <span>Loading Spinner Color</span>
+                        <div class="color-swatch" id="spinner-color-swatch" style="background:#4ade80;"></div>
+                    </div>
+                </div>
+
+                <div class="custom-actions">
+                    <button class="reset-btn" id="reset-search-theme-btn">Reset All</button>
+                </div>
+            </div>
+
+            <div class="preview-panel">
+                <h2>Preview</h2>
+                <div class="search-preview-frame" id="search-preview-frame">
+                    <div class="search-preview-header">
+                        <span class="search-preview-logo">QUARK</span>
+                        <div id="search-box-preview" class="search-preview-box">
+                            <span class="search-icon">⌕</span>
+                            <span class="placeholder">Search...</span>
+                        </div>
+                        <div id="ai-btn-preview" class="search-preview-ai-btn">✦ AI</div>
+                    </div>
+                    <div class="search-preview-tabs">
+                        <span id="search-preview-tab-web" class="search-preview-tab search-preview-tab-active">Web</span>
+                        <span id="search-preview-tab-images" class="search-preview-tab">Images</span>
+                    </div>
+                    <div id="ai-box-preview" class="search-preview-ai-box">
+                        <div id="ai-label-preview" class="search-preview-ai-label">Charm</div>
+                        <div id="ai-text-preview">This is a preview of the AI answer box.<span id="ai-cursor-preview">|</span></div>
+                        <div id="ai-more-btn-preview" class="search-preview-ai-more-btn">continue in Charm →</div>
+                    </div>
+                    <div class="search-preview-result">
+                        <div class="search-preview-result-title">Example Result Title</div>
+                        <div class="search-preview-result-url">example.com/page</div>
+                        <div class="search-preview-result-snippet">This is a preview of search result snippet text.</div>
+                    </div>
+                    <div class="search-preview-result">
+                        <div class="search-preview-result-title">Another Example Result</div>
+                        <div class="search-preview-result-url">example.com/another-page</div>
+                        <div class="search-preview-result-snippet">Another preview snippet showing the result text color.</div>
+                    </div>
+                    <div class="search-preview-result">
+                        <div class="search-preview-result-title">Third Example Result</div>
+                        <div class="search-preview-result-url">example.com/third-page</div>
+                        <div class="search-preview-result-snippet">A third snippet, so you can see the color consistently.</div>
+                    </div>
+                    <div class="search-preview-pagination">
+                        <span id="pagination-preview-prev" class="search-preview-page-btn">‹</span>
+                        <span class="search-preview-page-indicator">Page 1 of 4</span>
+                        <span id="pagination-preview-next" class="search-preview-page-btn">›</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="tab-panel" id="tab-chrome">
+        <div class="chrome-theme-layout">
+            <div class="chrome-row">
+                <div class="settings-panel chrome-mini-panel">
+                <div class="settings-section">
+                    <h2>Surfaces</h2>
+                    <div class="custom-row" id="qbbgprimary-color-row" data-target="--qb-bg-primary">
+                        <span>Toolbar &amp; Modal Background</span>
+                        <div class="color-swatch" id="qbbgprimary-color-swatch" style="background:#111111;"></div>
+                    </div>
+                    <div class="custom-row" id="qbbgsecondary-color-row" data-target="--qb-bg-secondary">
+                        <span>Address Bar &amp; Inactive Tab</span>
+                        <div class="color-swatch" id="qbbgsecondary-color-swatch" style="background:#1a1a1a;"></div>
+                    </div>
+                    <div class="custom-row" id="qbbgactive-color-row" data-target="--qb-bg-active">
+                        <span>Active Tab Background</span>
+                        <div class="color-swatch" id="qbbgactive-color-swatch" style="background:#0d0d0d;"></div>
+                    </div>
+                    <div class="custom-row" id="qbbgtertiary-color-row" data-target="--qb-bg-tertiary">
+                        <span>Row Hover Background</span>
+                        <div class="color-swatch" id="qbbgtertiary-color-swatch" style="background:#1c1c1c;"></div>
+                    </div>
+                    <div class="custom-row" id="qbbgelevated-color-row" data-target="--qb-bg-elevated">
+                        <span>Elevated Surface</span>
+                        <div class="color-swatch" id="qbbgelevated-color-swatch" style="background:#151515;"></div>
+                    </div>
+                </div>
+                </div>
+                <div class="preview-panel chrome-mini-preview">
+                <div class="chrome-preview-frame">
+                    <div class="chrome-preview-tabs">
+                        <div class="chrome-preview-tab chrome-preview-tab-active">quark://home</div>
+                        <div class="chrome-preview-tab">example.com</div>
+                        <div class="chrome-preview-tab-add">+</div>
+                    </div>
+                    <div class="chrome-preview-navbar">
+                        <span class="chrome-preview-history-icon" title="History">🗘</span>
+                        <span class="chrome-preview-icon">←</span>
+                        <span class="chrome-preview-icon">→</span>
+                        <span class="chrome-preview-icon">↺</span>
+                        <div class="chrome-preview-urlbar">
+                            <span class="chrome-preview-scheme">https://</span>
+                            <span class="chrome-preview-url-text">quarkbrowser.app</span>
+                        </div>
+                        <span class="chrome-preview-archive-icon" title="Offline Archives">🗈</span>
+                        <span class="chrome-preview-star">★</span>
+                    </div>
+                    <div class="chrome-preview-body">
+                        <div class="chrome-preview-key">Ctrl + F</div>
+                        <span class="chrome-preview-danger">✕ close</span>
+                        <mark class="chrome-preview-mark">highlighted match</mark>
+                        <div class="chrome-preview-row">hover row example</div>
+                    </div>
+                </div>
+                </div>
+            </div>
+            <div class="chrome-row">
+                <div class="settings-panel chrome-mini-panel">
+                <div class="settings-section">
+                    <h2>Borders</h2>
+                    <div class="custom-row" id="qbborder-color-row" data-target="--qb-border">
+                        <span>Standard Border</span>
+                        <div class="color-swatch" id="qbborder-color-swatch" style="background:#222222;"></div>
+                    </div>
+                    <div class="custom-row" id="qbbordersoft-color-row" data-target="--qb-border-soft">
+                        <span>Navbar Border</span>
+                        <div class="color-swatch" id="qbbordersoft-color-swatch" style="background:#1e1e1e;"></div>
+                    </div>
+                    <div class="custom-row" id="qbborder2-color-row" data-target="--qb-border-2">
+                        <span>Address Bar Border</span>
+                        <div class="color-swatch" id="qbborder2-color-swatch" style="background:#2a2a2a;"></div>
+                    </div>
+                    <div class="custom-row" id="qbborder3-color-row" data-target="--qb-border-3">
+                        <span>Modal &amp; Key Border</span>
+                        <div class="color-swatch" id="qbborder3-color-swatch" style="background:#333333;"></div>
+                    </div>
+                </div>
+                </div>
+                <div class="preview-panel chrome-mini-preview">
+                <div class="chrome-preview-frame">
+                    <div class="chrome-preview-tabs">
+                        <div class="chrome-preview-tab chrome-preview-tab-active">quark://home</div>
+                        <div class="chrome-preview-tab">example.com</div>
+                        <div class="chrome-preview-tab-add">+</div>
+                    </div>
+                    <div class="chrome-preview-navbar">
+                        <span class="chrome-preview-history-icon" title="History">🗘</span>
+                        <span class="chrome-preview-icon">←</span>
+                        <span class="chrome-preview-icon">→</span>
+                        <span class="chrome-preview-icon">↺</span>
+                        <div class="chrome-preview-urlbar">
+                            <span class="chrome-preview-scheme">https://</span>
+                            <span class="chrome-preview-url-text">quarkbrowser.app</span>
+                        </div>
+                        <span class="chrome-preview-archive-icon" title="Offline Archives">🗈</span>
+                        <span class="chrome-preview-star">★</span>
+                    </div>
+                    <div class="chrome-preview-body">
+                        <div class="chrome-preview-key">Ctrl + F</div>
+                        <span class="chrome-preview-danger">✕ close</span>
+                        <mark class="chrome-preview-mark">highlighted match</mark>
+                        <div class="chrome-preview-row">hover row example</div>
+                    </div>
+                </div>
+                </div>
+            </div>
+            <div class="chrome-row">
+                <div class="settings-panel chrome-mini-panel">
+                <div class="settings-section">
+                    <h2>Text</h2>
+                    <div class="custom-row" id="qbtext-color-row" data-target="--qb-text">
+                        <span>Primary Text</span>
+                        <div class="color-swatch" id="qbtext-color-swatch" style="background:#c8c8c8;"></div>
+                    </div>
+                    <div class="custom-row" id="qbtextbright-color-row" data-target="--qb-text-bright">
+                        <span>Bright / Heading Text</span>
+                        <div class="color-swatch" id="qbtextbright-color-swatch" style="background:#ffffff;"></div>
+                    </div>
+                    <div class="custom-row" id="qbtextsecondary-color-row" data-target="--qb-text-secondary">
+                        <span>Secondary Text</span>
+                        <div class="color-swatch" id="qbtextsecondary-color-swatch" style="background:#aaaaaa;"></div>
+                    </div>
+                    <div class="custom-row" id="qbtextdim-color-row" data-target="--qb-text-dim">
+                        <span>Dim Icon Buttons</span>
+                        <div class="color-swatch" id="qbtextdim-color-swatch" style="background:#555555;"></div>
+                    </div>
+                    <div class="custom-row" id="qbtextfaint-color-row" data-target="--qb-text-faint">
+                        <span>Faint Text</span>
+                        <div class="color-swatch" id="qbtextfaint-color-swatch" style="background:#444444;"></div>
+                    </div>
+                </div>
+                </div>
+                <div class="preview-panel chrome-mini-preview">
+                <div class="chrome-preview-frame">
+                    <div class="chrome-preview-tabs">
+                        <div class="chrome-preview-tab chrome-preview-tab-active">quark://home</div>
+                        <div class="chrome-preview-tab">example.com</div>
+                        <div class="chrome-preview-tab-add">+</div>
+                    </div>
+                    <div class="chrome-preview-navbar">
+                        <span class="chrome-preview-history-icon" title="History">🗘</span>
+                        <span class="chrome-preview-icon">←</span>
+                        <span class="chrome-preview-icon">→</span>
+                        <span class="chrome-preview-icon">↺</span>
+                        <div class="chrome-preview-urlbar">
+                            <span class="chrome-preview-scheme">https://</span>
+                            <span class="chrome-preview-url-text">quarkbrowser.app</span>
+                        </div>
+                        <span class="chrome-preview-archive-icon" title="Offline Archives">🗈</span>
+                        <span class="chrome-preview-star">★</span>
+                    </div>
+                    <div class="chrome-preview-body">
+                        <div class="chrome-preview-key">Ctrl + F</div>
+                        <span class="chrome-preview-danger">✕ close</span>
+                        <mark class="chrome-preview-mark">highlighted match</mark>
+                        <div class="chrome-preview-row">hover row example</div>
+                    </div>
+                </div>
+                </div>
+            </div>
+            <div class="chrome-row">
+                <div class="settings-panel chrome-mini-panel">
+                <div class="settings-section">
+                    <h2>Accents</h2>
+                    <div class="custom-row" id="qbaccent-color-row" data-target="--qb-accent">
+                        <span>Accent (links, highlights)</span>
+                        <div class="color-swatch" id="qbaccent-color-swatch" style="background:#4ade80;"></div>
+                    </div>
+                    <div class="custom-row" id="qbdanger-color-row" data-target="--qb-danger">
+                        <span>Danger (close, delete)</span>
+                        <div class="color-swatch" id="qbdanger-color-swatch" style="background:#ef4444;"></div>
+                    </div>
+                    <div class="custom-row" id="qbwarn-color-row" data-target="--qb-warn">
+                        <span>Find-on-Page Highlight</span>
+                        <div class="color-swatch" id="qbwarn-color-swatch" style="background:#facc15;"></div>
+                    </div>
+                    <div class="custom-row" id="qbstardefault-color-row" data-target="--qb-star-default">
+                        <span>Bookmark Star (default)</span>
+                        <div class="color-swatch" id="qbstardefault-color-swatch" style="background:#696969;"></div>
+                    </div>
+                    <div class="custom-row" id="qbstarhover-color-row" data-target="--qb-star-hover">
+                        <span>Bookmark Star (hover)</span>
+                        <div class="color-swatch" id="qbstarhover-color-swatch" style="background:#969696;"></div>
+                    </div>
+                    <div class="custom-row" id="qbhistoryicon-color-row" data-target="--qb-history-icon">
+                        <span>History Icon (default)</span>
+                        <div class="color-swatch" id="qbhistoryicon-color-swatch" style="background:#555555;"></div>
+                    </div>
+                    <div class="custom-row" id="qbhistoryiconhover-color-row" data-target="--qb-history-icon-hover">
+                        <span>History Icon (hover)</span>
+                        <div class="color-swatch" id="qbhistoryiconhover-color-swatch" style="background:#c8c8c8;"></div>
+                    </div>
+                    <div class="custom-row" id="qbarchiveicon-color-row" data-target="--qb-archive-icon">
+                        <span>Archive Icon (default)</span>
+                        <div class="color-swatch" id="qbarchiveicon-color-swatch" style="background:#888888;"></div>
+                    </div>
+                    <div class="custom-row" id="qbarchiveiconhover-color-row" data-target="--qb-archive-icon-hover">
+                        <span>Archive Icon (hover)</span>
+                        <div class="color-swatch" id="qbarchiveiconhover-color-swatch" style="background:#4ade80;"></div>
+                    </div>
+                </div>
+                <div class="custom-actions">
+                    <button class="reset-btn" id="reset-chrome-theme-btn">Reset All</button>
+                </div>
+                </div>
+                <div class="preview-panel chrome-mini-preview">
+                <div class="chrome-preview-frame">
+                    <div class="chrome-preview-tabs">
+                        <div class="chrome-preview-tab chrome-preview-tab-active">quark://home</div>
+                        <div class="chrome-preview-tab">example.com</div>
+                        <div class="chrome-preview-tab-add">+</div>
+                    </div>
+                    <div class="chrome-preview-navbar">
+                        <span class="chrome-preview-history-icon" title="History">🗘</span>
+                        <span class="chrome-preview-icon">←</span>
+                        <span class="chrome-preview-icon">→</span>
+                        <span class="chrome-preview-icon">↺</span>
+                        <div class="chrome-preview-urlbar">
+                            <span class="chrome-preview-scheme">https://</span>
+                            <span class="chrome-preview-url-text">quarkbrowser.app</span>
+                        </div>
+                        <span class="chrome-preview-archive-icon" title="Offline Archives">🗈</span>
+                        <span class="chrome-preview-star">★</span>
+                    </div>
+                    <div class="chrome-preview-body">
+                        <div class="chrome-preview-key">Ctrl + F</div>
+                        <span class="chrome-preview-danger">✕ close</span>
+                        <mark class="chrome-preview-mark">highlighted match</mark>
+                        <div class="chrome-preview-row">hover row example</div>
+                    </div>
+                </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="tab-panel" id="tab-sidebars">
+        <div class="chrome-theme-layout">
+            <div class="chrome-row">
+                <div class="settings-panel chrome-mini-panel">
+                <div class="settings-section">
+                    <h2>Bookmarks Sidebar</h2>
+                    <div class="custom-row" id="qbbookmarkssidebar-color-row" data-target="--qb-bookmarks-sidebar-bg">
+                        <span>Background</span>
+                        <div class="color-swatch" id="qbbookmarkssidebar-color-swatch" style="background:#111111;"></div>
+                    </div>
+                    <div class="custom-row" id="qbbookmarkssidebartext-color-row" data-target="--qb-bookmarks-sidebar-text">
+                        <span>Text Color</span>
+                        <div class="color-swatch" id="qbbookmarkssidebartext-color-swatch" style="background:#cccccc;"></div>
+                    </div>
+                </div>
+                </div>
+                <div class="preview-panel chrome-mini-preview">
+                    <div class="sidebar-preview-frame bookmarks-preview-frame">
+                        <div class="sidebar-preview-addrow">+ Bookmark This Page</div>
+                        <div class="sidebar-preview-row">
+                            <div class="sidebar-preview-favicon"></div>
+                            <span class="sidebar-preview-text">Example Bookmark One</span>
+                            <span class="sidebar-preview-rename">✎</span>
+                            <span class="sidebar-preview-del">×</span>
+                        </div>
+                        <div class="sidebar-preview-row">
+                            <div class="sidebar-preview-favicon"></div>
+                            <span class="sidebar-preview-text">Example Bookmark Two</span>
+                            <span class="sidebar-preview-rename">✎</span>
+                            <span class="sidebar-preview-del">×</span>
+                        </div>
+                        <div class="sidebar-preview-row">
+                            <div class="sidebar-preview-favicon"></div>
+                            <span class="sidebar-preview-text">Example Bookmark Three</span>
+                            <span class="sidebar-preview-rename">✎</span>
+                            <span class="sidebar-preview-del">×</span>
+                        </div>
+                        <div class="sidebar-preview-row">
+                            <div class="sidebar-preview-favicon"></div>
+                            <span class="sidebar-preview-text">Example Bookmark Four</span>
+                            <span class="sidebar-preview-rename">✎</span>
+                            <span class="sidebar-preview-del">×</span>
+                        </div>
+                        <div class="sidebar-preview-row">
+                            <div class="sidebar-preview-favicon"></div>
+                            <span class="sidebar-preview-text">Example Bookmark Five</span>
+                            <span class="sidebar-preview-rename">✎</span>
+                            <span class="sidebar-preview-del">×</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="chrome-row">
+                <div class="settings-panel chrome-mini-panel">
+                <div class="settings-section">
+                    <h2>History Sidebar</h2>
+                    <div class="custom-row" id="qbhistorysidebar-color-row" data-target="--qb-history-sidebar-bg">
+                        <span>Background</span>
+                        <div class="color-swatch" id="qbhistorysidebar-color-swatch" style="background:#111111;"></div>
+                    </div>
+                    <div class="custom-row" id="qbhistorysidebartext-color-row" data-target="--qb-history-sidebar-text">
+                        <span>Text Color</span>
+                        <div class="color-swatch" id="qbhistorysidebartext-color-swatch" style="background:#cccccc;"></div>
+                    </div>
+                </div>
+                </div>
+                <div class="preview-panel chrome-mini-preview">
+                    <div class="sidebar-preview-frame history-preview-frame">
+                        <div class="sidebar-preview-header-row">
+                            <span class="sidebar-preview-header-title">Browsing History</span>
+                            <span class="sidebar-preview-header-icon">⛭</span>
+                        </div>
+                        <div class="sidebar-preview-row">
+                            <div class="sidebar-preview-favicon"></div>
+                            <span class="sidebar-preview-text">example.com/page-one</span>
+                            <span class="sidebar-preview-del">×</span>
+                        </div>
+                        <div class="sidebar-preview-row">
+                            <div class="sidebar-preview-favicon"></div>
+                            <span class="sidebar-preview-text">example.com/page-two</span>
+                            <span class="sidebar-preview-del">×</span>
+                        </div>
+                        <div class="sidebar-preview-row">
+                            <div class="sidebar-preview-favicon"></div>
+                            <span class="sidebar-preview-text">example.com/page-three</span>
+                            <span class="sidebar-preview-del">×</span>
+                        </div>
+                        <div class="sidebar-preview-row">
+                            <div class="sidebar-preview-favicon"></div>
+                            <span class="sidebar-preview-text">example.com/page-four</span>
+                            <span class="sidebar-preview-del">×</span>
+                        </div>
+                        <div class="sidebar-preview-row">
+                            <div class="sidebar-preview-favicon"></div>
+                            <span class="sidebar-preview-text">example.com/page-five</span>
+                            <span class="sidebar-preview-del">×</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="chrome-row">
+                <div class="settings-panel chrome-mini-panel">
+                <div class="settings-section">
+                    <h2>Archive Sidebar</h2>
+                    <div class="custom-row" id="qbofflinesidebar-color-row" data-target="--qb-offline-sidebar-bg">
+                        <span>Background</span>
+                        <div class="color-swatch" id="qbofflinesidebar-color-swatch" style="background:#111111;"></div>
+                    </div>
+                    <div class="custom-row" id="qbofflinesidebartext-color-row" data-target="--qb-offline-sidebar-text">
+                        <span>Text Color</span>
+                        <div class="color-swatch" id="qbofflinesidebartext-color-swatch" style="background:#cccccc;"></div>
+                    </div>
+                </div>
+                <div class="custom-actions">
+                    <button class="reset-btn" id="reset-sidebars-theme-btn">Reset All</button>
+                </div>
+                </div>
+                <div class="preview-panel chrome-mini-preview">
+                    <div class="sidebar-preview-frame offline-preview-frame">
+                        <div class="sidebar-preview-header-row">
+                            <span class="sidebar-preview-header-title">Offline Archives</span>
+                            <span class="sidebar-preview-header-icon">🖉</span>
+                        </div>
+                        <div class="sidebar-preview-saverow">+ Save Current Page Offline</div>
+                        <div class="sidebar-preview-row">
+                            <span class="sidebar-preview-text">Saved Page One</span>
+                            <span class="sidebar-preview-del">×</span>
+                        </div>
+                        <div class="sidebar-preview-row">
+                            <span class="sidebar-preview-text">Saved Page Two</span>
+                            <span class="sidebar-preview-del">×</span>
+                        </div>
+                        <div class="sidebar-preview-row">
+                            <span class="sidebar-preview-text">Saved Page Three</span>
+                            <span class="sidebar-preview-del">×</span>
+                        </div>
+                        <div class="sidebar-preview-row">
+                            <span class="sidebar-preview-text">Saved Page Four</span>
+                            <span class="sidebar-preview-del">×</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="tab-panel" id="tab-preferences">
+        <div class="settings-layout">
+            <div class="settings-panel">
+                <div class="settings-section">
+                    <h2>AI Features</h2>
+                    <div class="toggle-row">
+                        <div>
+                            <div class="toggle-label">AI Overview</div>
+                            <div class="toggle-desc">Show an AI-generated summary above search results</div>
+                        </div>
+                        <label class="toggle-switch">
+                            <input type="checkbox" id="ai-overview-toggle" checked>
+                            <span class="toggle-slider"></span>
+                        </label>
+                    </div>
+                </div>
+                <div class="settings-section">
+                    <h2>Image Results</h2>
+                    <div class="select-row">
+                        <span>Thumbnail Shape</span>
+                        <select id="image-ratio-select">
+                            <option value="square">Square (1:1)</option>
+                            <option value="real">Real Size / Aspect Ratio</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="settings-section">
+                    <h2>Privacy</h2>
+                    <div class="toggle-row">
+                        <div>
+                            <div class="toggle-label">Clear Data on Exit</div>
+                            <div class="toggle-desc">Wipe your tab sessions you close the last window</div>
+                        </div>
+                        <label class="toggle-switch">
+                            <input type="checkbox" id="clear-on-exit-toggle">
+                            <span class="toggle-slider"></span>
+                        </label>
+                    </div>
+                </div>
+                <div class="settings-section">
+                    <h2>Site Permissions</h2>
+                    <div id="site-permissions-list">
+                        <div class="site-perm-empty" id="site-perm-empty-msg">No sites have stored permission decisions.</div>
+                    </div>
+                </div>
+                <div class="settings-section">
+                    <h2>Performance</h2>
+                    <div class="select-row" style="align-items: flex-start;">
+                        <div>
+                            <span>Memory Limit</span>
+                            <div class="field-desc" style="margin-top: 4px;">
+                                Requires <code>systemd</code> and a full quit/reopen to take effect - not a live-adjustable cap.
+                            </div>
+                        </div>
+                        <select id="memory-limit-select">
+                            <option value="0">Unlimited</option>
+                            <option value="256">256 MB</option>
+                            <option value="512">512 MB</option>
+                            <option value="1024">1 GB</option>
+                            <option value="2048">2 GB</option>
+                            <option value="4096">4 GB</option>
+                            <option value="8192">8 GB</option>
+                        </select>
+                    </div>
+                    <div class="toggle-row" style="margin-top: 16px;">
+                        <div>
+                            <div class="toggle-label">Disable Swap</div>
+                            <div class="toggle-desc">Never push memory to disk when near the limit - crashes harder but avoids disk spikes</div>
+                        </div>
+                        <label class="toggle-switch">
+                            <input type="checkbox" id="disable-swap-toggle">
+                            <span class="toggle-slider"></span>
+                        </label>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div id="color-picker-popup">
+        <div id="sv-canvas-wrap">
+            <canvas id="sv-canvas" width="208" height="160"></canvas>
+            <div id="sv-cursor"></div>
+        </div>
+        <div id="hue-slider-wrap">
+            <div id="hue-cursor"></div>
+        </div>
+        <div class="picker-bottom-row">
+            <div id="hex-preview"></div>
+            <input type="text" id="hex-input" maxlength="7" spellcheck="false" autocomplete="off">
+        </div>
+    </div>
+
+    <script>
+        const previewFrame = document.getElementById('preview-frame');
+        const textSwatch = document.getElementById('text-color-swatch');
+        const accentSwatch = document.getElementById('accent-color-swatch');
+        const searchBgSwatch = document.getElementById('searchbg-color-swatch');
+        const searchTextSwatch = document.getElementById('searchtext-color-swatch');
+        const placeholderSwatch = document.getElementById('placeholder-color-swatch');
+        const titleGlowSwatch = document.getElementById('titleglow-color-swatch');
+        const glowSlider = document.getElementById('glow-slider');
+        const glowValue = document.getElementById('glow-value');
+        const titleGlowSlider = document.getElementById('title-glow-slider');
+        const titleGlowValue = document.getElementById('title-glow-value');
+        const fontSelect = document.getElementById('font-select');
+
+        document.getElementById('back-btn').addEventListener('click', () => {
+            window.__TAURI__.core.invoke('navigate', { url: 'home.html' });
+        });
+        document.getElementById('passwords-btn').addEventListener('click', () => {
+            window.__TAURI__.core.invoke('navigate', { url: 'passwords.html' });
+        });
+
+        // ─── Preferences: Site Permissions list ───
+        async function loadSitePermissions() {
+            const listEl = document.getElementById('site-permissions-list');
+            const emptyMsg = document.getElementById('site-perm-empty-msg');
+            try {
+                const entries = await window.__TAURI__.core.invoke('list_site_permissions', { origin: null });
+
+                // Group by origin, since removal clears all permissions for a site at once
+                const byOrigin = {};
+                for (const entry of entries) {
+                    if (!byOrigin[entry.origin]) byOrigin[entry.origin] = [];
+                    byOrigin[entry.origin].push(entry);
+                }
+
+                listEl.innerHTML = '';
+                const origins = Object.keys(byOrigin);
+
+                if (origins.length === 0) {
+                    listEl.appendChild(emptyMsg);
+                    return;
+                }
+
+                for (const origin of origins) {
+                    const row = document.createElement('div');
+                    row.className = 'site-perm-row';
+
+                    const info = document.createElement('div');
+                    info.className = 'site-perm-info';
+
+                    const faviconBox = document.createElement('div');
+                    faviconBox.className = 'site-perm-favicon-box';
+                    const favicon = document.createElement('img');
+                    favicon.className = 'site-perm-favicon';
+                    favicon.src = origin + '/favicon.ico';
+                    favicon.alt = '';
+                    favicon.onerror = () => {
+                        faviconBox.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="#666" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="18" height="18">
+                            <circle cx="12" cy="12" r="10"/>
+                            <line x1="2" y1="12" x2="22" y2="12"/>
+                            <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>
+                        </svg>`;
+                    };
+                    faviconBox.appendChild(favicon);
+                    info.appendChild(faviconBox);
+
+                    const text = document.createElement('div');
+                    text.className = 'site-perm-text';
+
+                    const originEl = document.createElement('div');
+                    originEl.className = 'site-perm-origin';
+                    originEl.textContent = origin;
+                    text.appendChild(originEl);
+
+                    const tags = document.createElement('div');
+                    tags.className = 'site-perm-tags';
+                    for (const entry of byOrigin[origin]) {
+                        const tag = document.createElement('span');
+                        tag.className = 'site-perm-tag ' + (entry.decision === 'allow' ? 'allow' : 'deny');
+                        tag.textContent = entry.permission + ': ' + entry.decision;
+                        tags.appendChild(tag);
+                    }
+                    text.appendChild(tags);
+                    info.appendChild(text);
+                    row.appendChild(info);
+
+                    const removeBtn = document.createElement('button');
+                    removeBtn.className = 'site-perm-remove-btn';
+                    removeBtn.textContent = 'Remove';
+                    removeBtn.addEventListener('click', async () => {
+                        await window.__TAURI__.core.invoke('clear_site_permissions', { origin });
+                        loadSitePermissions();
+                    });
+                    row.appendChild(removeBtn);
+
+                    listEl.appendChild(row);
+                }
+            } catch (e) {
+                console.error('Failed to load site permissions', e);
+            }
+        }
+        loadSitePermissions();
+
+        // ─── Tabs ───
+        document.querySelectorAll('.tab-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+                document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+                btn.classList.add('active');
+                document.getElementById('tab-' + btn.dataset.tab).classList.add('active');
+            });
+        });
+
+        // ─── Theme ───
+        let currentColors = {
+            text: '#ffffff',
+            accent: '#4ade80',
+            searchBg: '#1a1a1a',
+            searchText: '#c8c8c8',
+            placeholder: '#555555',
+            glow: 50,
+            font: "'Cascadia Code', monospace",
+            titleGlow: '#ffffff',
+            titleGlowIntensity: 50
+        };
+
+        function applyTheme() {
+            previewFrame.style.setProperty('--preview-text-color', currentColors.text);
+            previewFrame.style.setProperty('--preview-accent-color', currentColors.accent);
+            previewFrame.style.setProperty('--preview-search-bg', currentColors.searchBg);
+            previewFrame.style.setProperty('--preview-search-text', currentColors.searchText);
+            previewFrame.style.setProperty('--preview-placeholder', currentColors.placeholder);
+            previewFrame.style.setProperty('--preview-glow-size', (currentColors.glow / 100 * 20) + 'px');
+            previewFrame.style.setProperty('--preview-search-font', currentColors.font);
+            previewFrame.style.setProperty('--preview-title-glow-color', currentColors.titleGlow);
+            previewFrame.style.setProperty('--preview-title-glow-size', (currentColors.titleGlowIntensity / 100 * 20) + 'px');
+
+            textSwatch.style.background = currentColors.text;
+            accentSwatch.style.background = currentColors.accent;
+            searchBgSwatch.style.background = currentColors.searchBg;
+            searchTextSwatch.style.background = currentColors.searchText;
+            placeholderSwatch.style.background = currentColors.placeholder;
+            titleGlowSwatch.style.background = currentColors.titleGlow;
+            glowSlider.value = currentColors.glow;
+            glowValue.textContent = currentColors.glow + '%';
+            titleGlowSlider.value = currentColors.titleGlowIntensity;
+            titleGlowValue.textContent = currentColors.titleGlowIntensity + '%';
+            fontSelect.value = currentColors.font;
+        }
+
+        async function loadSavedTheme() {
+            try {
+                const theme = await window.__TAURI__.core.invoke('get_setting', { key: 'theme_home' });
+                if (theme) {
+                    const parsed = JSON.parse(theme);
+                    currentColors.text = parsed.textColor ?? currentColors.text;
+                    currentColors.accent = parsed.accentColor ?? currentColors.accent;
+                    currentColors.searchBg = parsed.searchBg ?? currentColors.searchBg;
+                    currentColors.searchText = parsed.searchText ?? currentColors.searchText;
+                    currentColors.placeholder = parsed.placeholder ?? currentColors.placeholder;
+                    currentColors.glow = parsed.glow ?? currentColors.glow;
+                    currentColors.font = parsed.font ?? currentColors.font;
+                    currentColors.titleGlow = parsed.titleGlow ?? currentColors.titleGlow;
+                    currentColors.titleGlowIntensity = parsed.titleGlowIntensity ?? currentColors.titleGlowIntensity;
+                    applyTheme();
+                }
+            } catch (err) {
+                console.error("Failed to load theme:", err);
+            }
+        }
+        loadSavedTheme();
+
+        async function saveTheme() {
+            applyTheme();
+            try {
+                await window.__TAURI__.core.invoke('save_setting', {
+                    key: 'theme_home',
+                    value: JSON.stringify({
+                        textColor: currentColors.text,
+                        accentColor: currentColors.accent,
+                        searchBg: currentColors.searchBg,
+                        searchText: currentColors.searchText,
+                        placeholder: currentColors.placeholder,
+                        glow: currentColors.glow,
+                        font: currentColors.font,
+                        titleGlow: currentColors.titleGlow,
+                        titleGlowIntensity: currentColors.titleGlowIntensity
+                    })
+                });
+            } catch (err) {
+                console.error("Failed to save theme:", err);
+            }
+        }
+
+        document.getElementById('reset-theme-btn').addEventListener('click', async () => {
+            currentColors.text = '#ffffff';
+            currentColors.accent = '#4ade80';
+            currentColors.searchBg = '#1a1a1a';
+            currentColors.searchText = '#c8c8c8';
+            currentColors.placeholder = '#555555';
+            currentColors.glow = 50;
+            currentColors.font = "'Cascadia Code', monospace";
+            currentColors.titleGlow = '#ffffff';
+            currentColors.titleGlowIntensity = 50;
+            await saveTheme();
+        });
+
+        glowSlider.addEventListener('input', () => {
+            currentColors.glow = parseInt(glowSlider.value, 10);
+            glowValue.textContent = currentColors.glow + '%';
+            saveTheme();
+        });
+
+        // ─── Search Screen Theme ───
+        const searchBoxSwatch = document.getElementById('searchbox-color-swatch');
+        const searchBoxOpacitySlider = document.getElementById('searchbox-opacity-slider');
+        const searchBoxOpacityValue = document.getElementById('searchbox-opacity-value');
+        const searchBoxGlowSwatch = document.getElementById('searchbox-glow-color-swatch');
+        const searchBoxGlowSlider = document.getElementById('searchbox-glow-slider');
+        const searchBoxGlowValue = document.getElementById('searchbox-glow-value');
+        const aiBgSwatch = document.getElementById('aibg-color-swatch');
+        const aiBgOpacitySlider = document.getElementById('aibg-opacity-slider');
+        const aiBgOpacityValue = document.getElementById('aibg-opacity-value');
+        const aiTextSwatch = document.getElementById('aitext-color-swatch');
+        const resultTitleSwatch = document.getElementById('resulttitle-color-swatch');
+        const resultUrlSwatch = document.getElementById('resulturl-color-swatch');
+        const resultsTextSwatch = document.getElementById('resultstext-color-swatch');
+
+        const searchBoxPreview = document.getElementById('search-box-preview');
+        const aiBoxPreview = document.getElementById('ai-box-preview');
+        const aiTextPreview = document.getElementById('ai-text-preview');
+        const resultTitlePreviews = document.querySelectorAll('.search-preview-result-title');
+        const resultUrlPreviews = document.querySelectorAll('.search-preview-result-url');
+        const resultsTextPreviews = document.querySelectorAll('.search-preview-result-snippet');
+        const paginationSwatch = document.getElementById('pagination-color-swatch');
+        const paginationPreviewBtns = document.querySelectorAll('.search-preview-page-btn');
+        const aiBtnSwatch = document.getElementById('aibtn-color-swatch');
+        const aiBtnPreview = document.getElementById('ai-btn-preview');
+        const aiBoxAccentSwatch = document.getElementById('aiboxaccent-color-swatch');
+        const aiLabelSwatch = document.getElementById('ailabel-color-swatch');
+        const aiLabelPreview = document.getElementById('ai-label-preview');
+        const aiCursorSwatch = document.getElementById('aicursor-color-swatch');
+        const aiCursorPreview = document.getElementById('ai-cursor-preview');
+        const aiMoreBtnSwatch = document.getElementById('aimorebtn-color-swatch');
+        const aiMoreBtnPreview = document.getElementById('ai-more-btn-preview');
+        const searchTabUnderlineSwatch = document.getElementById('searchtabunderline-color-swatch');
+        const searchPreviewTabs = document.querySelectorAll('.search-preview-tab-active');
+        const imageSidebarBgSwatch = document.getElementById('imagesidebarbg-color-swatch');
+        const spinnerColorSwatch = document.getElementById('spinner-color-swatch');
+
+        let currentSearchColors = {
+            searchBoxColor: '#1a1a1a',
+            searchBoxOpacity: 100,
+            glowColor: '#4ade80',
+            glowIntensity: 50,
+            aiBg: '#111111',
+            aiBoxOpacity: 100,
+            aiTextColor: '#c8c8c8',
+            resultTitleColor: '#4ade80',
+            resultUrlColor: '#4ade80',
+            resultsTextColor: '#a0a0a0',
+            paginationColor: '#4ade80',
+            aiBtnColor: '#4ade80',
+            aiBoxAccent: '#4ade80',
+            aiLabelColor: '#4ade80',
+            aiCursorColor: '#4ade80',
+            aiMoreBtnColor: '#4ade80',
+            searchTabUnderline: '#4ade80',
+            imageSidebarBg: '#111111',
+            spinnerColor: '#4ade80'
+        };
+
+        const searchDefaultColors = { ...currentSearchColors };
+
+        function hexToRgba(hex, opacityPercent) {
+            const m = (hex || '#111111').replace('#', '');
+            const num = parseInt(m.length === 6 ? m : '111111', 16);
+            const r = (num >> 16) & 255, g = (num >> 8) & 255, b = num & 255;
+            const a = Math.max(0, Math.min(100, opacityPercent)) / 100;
+            return `rgba(${r},${g},${b},${a})`;
+        }
+
+        function applySearchTheme() {
+            searchBoxSwatch.style.background = currentSearchColors.searchBoxColor;
+            searchBoxOpacitySlider.value = currentSearchColors.searchBoxOpacity;
+            searchBoxOpacityValue.textContent = currentSearchColors.searchBoxOpacity + '%';
+            searchBoxGlowSwatch.style.background = currentSearchColors.glowColor;
+            searchBoxGlowSlider.value = currentSearchColors.glowIntensity;
+            searchBoxGlowValue.textContent = currentSearchColors.glowIntensity + '%';
+
+            aiBgSwatch.style.background = currentSearchColors.aiBg;
+            aiBgOpacitySlider.value = currentSearchColors.aiBoxOpacity;
+            aiBgOpacityValue.textContent = currentSearchColors.aiBoxOpacity + '%';
+            aiTextSwatch.style.background = currentSearchColors.aiTextColor;
+            resultTitleSwatch.style.background = currentSearchColors.resultTitleColor;
+            resultUrlSwatch.style.background = currentSearchColors.resultUrlColor;
+            resultsTextSwatch.style.background = currentSearchColors.resultsTextColor;
+
+            searchBoxPreview.style.background = hexToRgba(currentSearchColors.searchBoxColor, currentSearchColors.searchBoxOpacity);
+            const glowSize = (currentSearchColors.glowIntensity / 100 * 20) + 'px';
+            searchBoxPreview.style.boxShadow = `0 0 ${glowSize} ${currentSearchColors.glowColor}`;
+            searchBoxPreview.style.borderColor = currentSearchColors.glowColor;
+
+            aiBoxPreview.style.background = hexToRgba(currentSearchColors.aiBg, currentSearchColors.aiBoxOpacity);
+            aiTextPreview.style.color = currentSearchColors.aiTextColor;
+            resultTitlePreviews.forEach(el => el.style.color = currentSearchColors.resultTitleColor);
+            resultUrlPreviews.forEach(el => el.style.color = currentSearchColors.resultUrlColor);
+            resultsTextPreviews.forEach(el => el.style.color = currentSearchColors.resultsTextColor);
+
+            paginationSwatch.style.background = currentSearchColors.paginationColor;
+            paginationPreviewBtns.forEach(el => el.style.color = currentSearchColors.paginationColor);
+
+            aiBtnSwatch.style.background = currentSearchColors.aiBtnColor;
+            aiBtnPreview.style.color = currentSearchColors.aiBtnColor;
+
+            aiBoxAccentSwatch.style.background = currentSearchColors.aiBoxAccent;
+            aiBoxPreview.style.borderLeftColor = currentSearchColors.aiBoxAccent;
+
+            aiLabelSwatch.style.background = currentSearchColors.aiLabelColor;
+            aiLabelPreview.style.color = currentSearchColors.aiLabelColor;
+
+            aiCursorSwatch.style.background = currentSearchColors.aiCursorColor;
+            aiCursorPreview.style.color = currentSearchColors.aiCursorColor;
+
+            aiMoreBtnSwatch.style.background = currentSearchColors.aiMoreBtnColor;
+            aiMoreBtnPreview.style.color = currentSearchColors.aiMoreBtnColor;
+
+            searchTabUnderlineSwatch.style.background = currentSearchColors.searchTabUnderline;
+            searchPreviewTabs.forEach(el => {
+                el.style.color = currentSearchColors.searchTabUnderline;
+                el.style.borderBottomColor = currentSearchColors.searchTabUnderline;
+            });
+
+            imageSidebarBgSwatch.style.background = currentSearchColors.imageSidebarBg;
+
+            spinnerColorSwatch.style.background = currentSearchColors.spinnerColor;
+        }
+
+        async function loadSavedSearchTheme() {
+            try {
+                const theme = await window.__TAURI__.core.invoke('get_setting', { key: 'theme_search' });
+                if (theme) {
+                    const parsed = JSON.parse(theme);
+                    Object.keys(currentSearchColors).forEach(key => {
+                        currentSearchColors[key] = parsed[key] ?? currentSearchColors[key];
+                    });
+                    applySearchTheme();
+                }
+            } catch (err) {
+                console.error("Failed to load search theme:", err);
+            }
+        }
+        loadSavedSearchTheme();
+
+        async function saveSearchTheme() {
+            applySearchTheme();
+            try {
+                await window.__TAURI__.core.invoke('save_setting', {
+                    key: 'theme_search',
+                    value: JSON.stringify(currentSearchColors)
+                });
+            } catch (err) {
+                console.error("Failed to save search theme:", err);
+            }
+        }
+
+        document.getElementById('reset-search-theme-btn').addEventListener('click', () => {
+            currentSearchColors = { ...searchDefaultColors };
+            saveSearchTheme();
+        });
+
+        searchBoxOpacitySlider.addEventListener('input', () => {
+            currentSearchColors.searchBoxOpacity = parseInt(searchBoxOpacitySlider.value, 10);
+            searchBoxOpacityValue.textContent = currentSearchColors.searchBoxOpacity + '%';
+            saveSearchTheme();
+        });
+
+        searchBoxGlowSlider.addEventListener('input', () => {
+            currentSearchColors.glowIntensity = parseInt(searchBoxGlowSlider.value, 10);
+            searchBoxGlowValue.textContent = currentSearchColors.glowIntensity + '%';
+            saveSearchTheme();
+        });
+
+        aiBgOpacitySlider.addEventListener('input', () => {
+            currentSearchColors.aiBoxOpacity = parseInt(aiBgOpacitySlider.value, 10);
+            aiBgOpacityValue.textContent = currentSearchColors.aiBoxOpacity + '%';
+            saveSearchTheme();
+        });
+
+        document.getElementById('searchbox-color-row').addEventListener('click', (e) => {
+            openPicker('searchBoxColor', e.currentTarget, currentSearchColors, saveSearchTheme);
+        });
+        document.getElementById('searchbox-glow-color-row').addEventListener('click', (e) => {
+            openPicker('glowColor', e.currentTarget, currentSearchColors, saveSearchTheme);
+        });
+        document.getElementById('aibg-color-row').addEventListener('click', (e) => {
+            openPicker('aiBg', e.currentTarget, currentSearchColors, saveSearchTheme);
+        });
+        document.getElementById('aitext-color-row').addEventListener('click', (e) => {
+            openPicker('aiTextColor', e.currentTarget, currentSearchColors, saveSearchTheme);
+        });
+        document.getElementById('resulttitle-color-row').addEventListener('click', (e) => {
+            openPicker('resultTitleColor', e.currentTarget, currentSearchColors, saveSearchTheme);
+        });
+        document.getElementById('resulturl-color-row').addEventListener('click', (e) => {
+            openPicker('resultUrlColor', e.currentTarget, currentSearchColors, saveSearchTheme);
+        });
+        document.getElementById('resultstext-color-row').addEventListener('click', (e) => {
+            openPicker('resultsTextColor', e.currentTarget, currentSearchColors, saveSearchTheme);
+        });
+        document.getElementById('pagination-color-row').addEventListener('click', (e) => {
+            openPicker('paginationColor', e.currentTarget, currentSearchColors, saveSearchTheme);
+        });
+        document.getElementById('aibtn-color-row').addEventListener('click', (e) => {
+            openPicker('aiBtnColor', e.currentTarget, currentSearchColors, saveSearchTheme);
+        });
+        document.getElementById('aiboxaccent-color-row').addEventListener('click', (e) => {
+            openPicker('aiBoxAccent', e.currentTarget, currentSearchColors, saveSearchTheme);
+        });
+        document.getElementById('ailabel-color-row').addEventListener('click', (e) => {
+            openPicker('aiLabelColor', e.currentTarget, currentSearchColors, saveSearchTheme);
+        });
+        document.getElementById('aicursor-color-row').addEventListener('click', (e) => {
+            openPicker('aiCursorColor', e.currentTarget, currentSearchColors, saveSearchTheme);
+        });
+        document.getElementById('aimorebtn-color-row').addEventListener('click', (e) => {
+            openPicker('aiMoreBtnColor', e.currentTarget, currentSearchColors, saveSearchTheme);
+        });
+        document.getElementById('searchtabunderline-color-row').addEventListener('click', (e) => {
+            openPicker('searchTabUnderline', e.currentTarget, currentSearchColors, saveSearchTheme);
+        });
+        document.getElementById('imagesidebarbg-color-row').addEventListener('click', (e) => {
+            openPicker('imageSidebarBg', e.currentTarget, currentSearchColors, saveSearchTheme);
+        });
+        document.getElementById('spinner-color-row').addEventListener('click', (e) => {
+            openPicker('spinnerColor', e.currentTarget, currentSearchColors, saveSearchTheme);
+        });
+
+        // ─── Browser Chrome Theme ───
+        // Keys are the literal CSS custom property names injected into CHROME_JS,
+        // so no separate mapping is needed between the editor and the live browser chrome.
+        let currentChromeColors = {
+            '--qb-bg-primary': '#111111',
+            '--qb-bg-secondary': '#1a1a1a',
+            '--qb-bg-active': '#0d0d0d',
+            '--qb-bg-tertiary': '#1c1c1c',
+            '--qb-bg-elevated': '#151515',
+            '--qb-bookmarks-sidebar-bg': '#111111',
+            '--qb-history-sidebar-bg': '#111111',
+            '--qb-offline-sidebar-bg': '#111111',
+            '--qb-bookmarks-sidebar-text': '#cccccc',
+            '--qb-history-sidebar-text': '#cccccc',
+            '--qb-offline-sidebar-text': '#cccccc',
+            '--qb-border': '#222222',
+            '--qb-border-soft': '#1e1e1e',
+            '--qb-border-2': '#2a2a2a',
+            '--qb-border-3': '#333333',
+            '--qb-text': '#c8c8c8',
+            '--qb-text-bright': '#ffffff',
+            '--qb-text-secondary': '#aaaaaa',
+            '--qb-text-muted': '#888888',
+            '--qb-text-dim': '#555555',
+            '--qb-text-faint': '#444444',
+            '--qb-accent': '#4ade80',
+            '--qb-danger': '#ef4444',
+            '--qb-warn': '#facc15',
+            '--qb-star-default': '#696969',
+            '--qb-star-hover': '#969696',
+            '--qb-history-icon': '#555555',
+            '--qb-history-icon-hover': '#c8c8c8',
+            '--qb-archive-icon': '#888888',
+            '--qb-archive-icon-hover': '#4ade80'
+        };
+
+        const chromeDefaultColors = { ...currentChromeColors };
+        const chromePreviewFrames = document.querySelectorAll('.chrome-preview-frame, .sidebar-preview-frame');
+        const chromeSwatchIds = {
+            '--qb-bg-primary': 'qbbgprimary-color-swatch',
+            '--qb-bg-secondary': 'qbbgsecondary-color-swatch',
+            '--qb-bg-active': 'qbbgactive-color-swatch',
+            '--qb-bg-tertiary': 'qbbgtertiary-color-swatch',
+            '--qb-bg-elevated': 'qbbgelevated-color-swatch',
+            '--qb-bookmarks-sidebar-bg': 'qbbookmarkssidebar-color-swatch',
+            '--qb-history-sidebar-bg': 'qbhistorysidebar-color-swatch',
+            '--qb-offline-sidebar-bg': 'qbofflinesidebar-color-swatch',
+            '--qb-bookmarks-sidebar-text': 'qbbookmarkssidebartext-color-swatch',
+            '--qb-history-sidebar-text': 'qbhistorysidebartext-color-swatch',
+            '--qb-offline-sidebar-text': 'qbofflinesidebartext-color-swatch',
+            '--qb-border': 'qbborder-color-swatch',
+            '--qb-border-soft': 'qbbordersoft-color-swatch',
+            '--qb-border-2': 'qbborder2-color-swatch',
+            '--qb-border-3': 'qbborder3-color-swatch',
+            '--qb-text': 'qbtext-color-swatch',
+            '--qb-text-bright': 'qbtextbright-color-swatch',
+            '--qb-text-secondary': 'qbtextsecondary-color-swatch',
+            '--qb-text-muted': 'qbtextmuted-color-swatch',
+            '--qb-text-dim': 'qbtextdim-color-swatch',
+            '--qb-text-faint': 'qbtextfaint-color-swatch',
+            '--qb-accent': 'qbaccent-color-swatch',
+            '--qb-danger': 'qbdanger-color-swatch',
+            '--qb-warn': 'qbwarn-color-swatch',
+            '--qb-star-default': 'qbstardefault-color-swatch',
+            '--qb-star-hover': 'qbstarhover-color-swatch',
+            '--qb-history-icon': 'qbhistoryicon-color-swatch',
+            '--qb-history-icon-hover': 'qbhistoryiconhover-color-swatch',
+            '--qb-archive-icon': 'qbarchiveicon-color-swatch',
+            '--qb-archive-icon-hover': 'qbarchiveiconhover-color-swatch'
+        };
+
+        function applyChromeThemeUI() {
+            Object.entries(currentChromeColors).forEach(([varName, hex]) => {
+                chromePreviewFrames.forEach(frame => frame.style.setProperty(varName, hex));
+                const swatchId = chromeSwatchIds[varName];
+                const swatch = swatchId && document.getElementById(swatchId);
+                if (swatch) swatch.style.background = hex;
+            });
+        }
+
+        async function loadSavedChromeTheme() {
+            try {
+                const theme = await window.__TAURI__.core.invoke('get_setting', { key: 'theme_chrome' });
+                if (theme) {
+                    const parsed = JSON.parse(theme);
+                    Object.keys(currentChromeColors).forEach(key => {
+                        currentChromeColors[key] = parsed[key] ?? currentChromeColors[key];
+                    });
+                }
+            } catch (err) {
+                console.error("Failed to load chrome theme:", err);
+            } finally {
+                applyChromeThemeUI();
+            }
+        }
+        loadSavedChromeTheme();
+
+        async function saveChromeTheme() {
+            // applyChromeThemeUI() only updates the preview frames drawn
+            // inside settings.html's own document - it does NOT reach the
+            // real chrome bar anymore, since chrome.html moved to its own
+            // separate, persistent webview. save_chrome_theme persists to
+            // SQLite (same as save_setting did) and also pokes the live
+            // chrome webview directly so the change is visible immediately.
+            applyChromeThemeUI();
+            try {
+                await window.__TAURI__.core.invoke('save_chrome_theme', {
+                    value: JSON.stringify(currentChromeColors)
+                });
+            } catch (err) {
+                console.error("Failed to save chrome theme:", err);
+            }
+        }
+
+        Object.keys(currentChromeColors).forEach((varName) => {
+            const swatchId = chromeSwatchIds[varName];
+            const rowId = swatchId.replace('-swatch', '-row');
+            const row = document.getElementById(rowId);
+            if (row) {
+                row.addEventListener('click', (e) => {
+                    openPicker(varName, e.currentTarget, currentChromeColors, saveChromeTheme);
+                });
+            }
+        });
+
+        document.getElementById('reset-chrome-theme-btn').addEventListener('click', () => {
+            currentChromeColors = { ...chromeDefaultColors };
+            saveChromeTheme();
+        });
+
+        document.getElementById('reset-sidebars-theme-btn').addEventListener('click', () => {
+            currentChromeColors['--qb-bookmarks-sidebar-bg'] = chromeDefaultColors['--qb-bookmarks-sidebar-bg'];
+            currentChromeColors['--qb-history-sidebar-bg'] = chromeDefaultColors['--qb-history-sidebar-bg'];
+            currentChromeColors['--qb-offline-sidebar-bg'] = chromeDefaultColors['--qb-offline-sidebar-bg'];
+            currentChromeColors['--qb-bookmarks-sidebar-text'] = chromeDefaultColors['--qb-bookmarks-sidebar-text'];
+            currentChromeColors['--qb-history-sidebar-text'] = chromeDefaultColors['--qb-history-sidebar-text'];
+            currentChromeColors['--qb-offline-sidebar-text'] = chromeDefaultColors['--qb-offline-sidebar-text'];
+            saveChromeTheme();
+        });
+
+        titleGlowSlider.addEventListener('input', () => {
+            currentColors.titleGlowIntensity = parseInt(titleGlowSlider.value, 10);
+            titleGlowValue.textContent = currentColors.titleGlowIntensity + '%';
+            saveTheme();
+        });
+
+        fontSelect.addEventListener('change', () => {
+            currentColors.font = fontSelect.value;
+            saveTheme();
+        });
+
+        // ─── Custom Color Picker ───
+        const popup = document.getElementById('color-picker-popup');
+        const svCanvas = document.getElementById('sv-canvas');
+        const svCtx = svCanvas.getContext('2d');
+        const svCursor = document.getElementById('sv-cursor');
+        const hueSliderWrap = document.getElementById('hue-slider-wrap');
+        const hueCursor = document.getElementById('hue-cursor');
+        const hexPreview = document.getElementById('hex-preview');
+        const hexInput = document.getElementById('hex-input');
+
+        let activeTarget = null; // 'text' | 'accent' | 'aiBg' | ...
+        let activeColors = null; // reference to the color store being edited
+        let activeSaveFn = null; // save function to call after commit
+        let hsv = { h: 0, s: 0, v: 1 };
+
+        function hsvToRgb(h, s, v) {
+            const c = v * s;
+            const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
+            const m = v - c;
+            let r, g, b;
+            if (h < 60)      [r, g, b] = [c, x, 0];
+            else if (h < 120)[r, g, b] = [x, c, 0];
+            else if (h < 180)[r, g, b] = [0, c, x];
+            else if (h < 240)[r, g, b] = [0, x, c];
+            else if (h < 300)[r, g, b] = [x, 0, c];
+            else             [r, g, b] = [c, 0, x];
+            return [
+                Math.round((r + m) * 255),
+                Math.round((g + m) * 255),
+                Math.round((b + m) * 255)
+            ];
+        }
+
+        function rgbToHsv(r, g, b) {
+            r /= 255; g /= 255; b /= 255;
+            const max = Math.max(r, g, b), min = Math.min(r, g, b);
+            const d = max - min;
+            let h = 0;
+            if (d !== 0) {
+                if (max === r) h = ((g - b) / d) % 6;
+                else if (max === g) h = (b - r) / d + 2;
+                else h = (r - g) / d + 4;
+                h *= 60;
+                if (h < 0) h += 360;
+            }
+            const s = max === 0 ? 0 : d / max;
+            return { h, s, v: max };
+        }
+
+        function rgbToHex(r, g, b) {
+            return '#' + [r, g, b].map(n => n.toString(16).padStart(2, '0')).join('');
+        }
+
+        function hexToRgb(hex) {
+            const m = hex.replace('#', '');
+            if (m.length !== 6) return null;
+            const num = parseInt(m, 16);
+            if (isNaN(num)) return null;
+            return [(num >> 16) & 255, (num >> 8) & 255, num & 255];
+        }
+
+        function drawSvCanvas() {
+            const w = svCanvas.width, h = svCanvas.height;
+            const [r, g, b] = hsvToRgb(hsv.h, 1, 1);
+            const hueColor = `rgb(${r},${g},${b})`;
+
+            svCtx.fillStyle = hueColor;
+            svCtx.fillRect(0, 0, w, h);
+
+            const whiteGrad = svCtx.createLinearGradient(0, 0, w, 0);
+            whiteGrad.addColorStop(0, 'rgba(255,255,255,1)');
+            whiteGrad.addColorStop(1, 'rgba(255,255,255,0)');
+            svCtx.fillStyle = whiteGrad;
+            svCtx.fillRect(0, 0, w, h);
+
+            const blackGrad = svCtx.createLinearGradient(0, 0, 0, h);
+            blackGrad.addColorStop(0, 'rgba(0,0,0,0)');
+            blackGrad.addColorStop(1, 'rgba(0,0,0,1)');
+            svCtx.fillStyle = blackGrad;
+            svCtx.fillRect(0, 0, w, h);
+        }
+
+        function updateCursorPositions() {
+            const svRect = svCanvas.getBoundingClientRect();
+            svCursor.style.left = (hsv.s * svRect.width) + 'px';
+            svCursor.style.top = ((1 - hsv.v) * svRect.height) + 'px';
+            hueCursor.style.left = (hsv.h / 360 * hueSliderWrap.clientWidth) + 'px';
+        }
+
+        function commitColor() {
+            const [r, g, b] = hsvToRgb(hsv.h, hsv.s, hsv.v);
+            const hex = rgbToHex(r, g, b);
+            hexPreview.style.background = hex;
+            hexInput.value = hex;
+            if (activeTarget) {
+                activeColors[activeTarget] = hex;
+                activeSaveFn();
+            }
+        }
+
+        function openPicker(target, anchorEl, colors, saveFn) {
+            activeTarget = target;
+            activeColors = colors || currentColors;
+            activeSaveFn = saveFn || saveTheme;
+            const hex = activeColors[target];
+            const rgb = hexToRgb(hex) || [255, 255, 255];
+            hsv = rgbToHsv(...rgb);
+
+            const rect = anchorEl.getBoundingClientRect();
+            popup.style.display = 'block';
+            popup.style.top = (rect.bottom + window.scrollY + 8) + 'px';
+            popup.style.left = (rect.left + window.scrollX) + 'px';
+
+            drawSvCanvas();
+            requestAnimationFrame(() => {
+                updateCursorPositions();
+                hexPreview.style.background = hex;
+                hexInput.value = hex;
+            });
+        }
+
+        function closePicker() {
+            popup.style.display = 'none';
+            activeTarget = null;
+            activeColors = null;
+            activeSaveFn = null;
+        }
+
+        document.getElementById('text-color-row').addEventListener('click', (e) => {
+            openPicker('text', e.currentTarget);
+        });
+        document.getElementById('accent-color-row').addEventListener('click', (e) => {
+            openPicker('accent', e.currentTarget);
+        });
+        document.getElementById('searchbg-color-row').addEventListener('click', (e) => {
+            openPicker('searchBg', e.currentTarget);
+        });
+        document.getElementById('searchtext-color-row').addEventListener('click', (e) => {
+            openPicker('searchText', e.currentTarget);
+        });
+        document.getElementById('placeholder-color-row').addEventListener('click', (e) => {
+            openPicker('placeholder', e.currentTarget);
+        });
+        // Add this right next to your other color row listeners!
+        document.getElementById('titleglow-color-row').addEventListener('click', (e) => {
+            openPicker('titleGlow', e.currentTarget);
+        });
+
+        document.addEventListener('click', (e) => {
+            if (popup.style.display === 'block' &&
+                !popup.contains(e.target) &&
+                !e.target.closest('.custom-row')) {
+                closePicker();
+            }
+        });
+
+        // SV canvas drag
+        let svDragging = false;
+        function handleSvPointer(e) {
+            const rect = svCanvas.getBoundingClientRect();
+            let x = (e.clientX - rect.left) / rect.width;
+            let y = (e.clientY - rect.top) / rect.height;
+            x = Math.min(1, Math.max(0, x));
+            y = Math.min(1, Math.max(0, y));
+            hsv.s = x;
+            hsv.v = 1 - y;
+            updateCursorPositions();
+            commitColor();
+        }
+        document.getElementById('sv-canvas-wrap').addEventListener('mousedown', (e) => {
+            svDragging = true;
+            handleSvPointer(e);
+        });
+        window.addEventListener('mousemove', (e) => {
+            if (svDragging) handleSvPointer(e);
+        });
+        window.addEventListener('mouseup', () => { svDragging = false; });
+
+        // Hue slider drag
+        let hueDragging = false;
+        function handleHuePointer(e) {
+            const rect = hueSliderWrap.getBoundingClientRect();
+            let x = (e.clientX - rect.left) / rect.width;
+            x = Math.min(1, Math.max(0, x));
+            hsv.h = x * 360;
+            drawSvCanvas();
+            updateCursorPositions();
+            commitColor();
+        }
+        hueSliderWrap.addEventListener('mousedown', (e) => {
+            hueDragging = true;
+            handleHuePointer(e);
+        });
+        window.addEventListener('mousemove', (e) => {
+            if (hueDragging) handleHuePointer(e);
+        });
+        window.addEventListener('mouseup', () => { hueDragging = false; });
+
+        // Hex input
+        hexInput.addEventListener('input', () => {
+            let val = hexInput.value.trim();
+            if (!val.startsWith('#')) val = '#' + val;
+            const rgb = hexToRgb(val);
+            if (rgb) {
+                hsv = rgbToHsv(...rgb);
+                drawSvCanvas();
+                updateCursorPositions();
+                hexPreview.style.background = val;
+                if (activeTarget) {
+                    activeColors[activeTarget] = val;
+                    activeSaveFn();
+                }
+            }
+        });
+
+        // ─── Wallpaper ───
+        function applyPreviewWallpaper(url) {
+            if (url) {
+                previewFrame.style.backgroundImage = `url('${url}')`;
+            } else {
+                previewFrame.style.backgroundImage = 'none';
+            }
+        }
+
+        async function loadSavedWallpaper() {
+            try {
+                const dataUrl = await window.__TAURI__.core.invoke('get_setting', { key: 'wallpaper_home' });
+                if (dataUrl) applyPreviewWallpaper(dataUrl);
+            } catch (err) {
+                console.error("Failed to load wallpaper:", err);
+            }
+        }
+        loadSavedWallpaper();
+
+        const searchPreviewFrame = document.getElementById('search-preview-frame');
+        async function loadSavedSearchWallpaper() {
+            try {
+                const dataUrl = await window.__TAURI__.core.invoke('get_setting', { key: 'wallpaper_search' });
+                if (dataUrl) searchPreviewFrame.style.backgroundImage = `url('${dataUrl}')`;
+            } catch (err) {
+                console.error("Failed to load search wallpaper:", err);
+            }
+        }
+        loadSavedSearchWallpaper();
+
+        document.getElementById('image-menu-btn').addEventListener('click', async () => {
+            try {
+                const dataUrl = await window.__TAURI__.core.invoke('pick_and_load_wallpaper');
+                if (dataUrl) {
+                    applyPreviewWallpaper(dataUrl);
+                    await window.__TAURI__.core.invoke('save_setting', { key: 'wallpaper_home', value: dataUrl });
+                }
+            } catch (err) {
+                console.error("Wallpaper failed:", err);
+            }
+        });
+
+        document.getElementById('clear-wallpaper-btn').addEventListener('click', async () => {
+            applyPreviewWallpaper(null);
+            try {
+                await window.__TAURI__.core.invoke('save_setting', { key: 'wallpaper_home', value: '' });
+            } catch (err) {
+                console.error("Failed to clear wallpaper:", err);
+            }
+        });
+
+        // ─── Preferences: AI Overview toggle ───
+        const aiOverviewToggle = document.getElementById('ai-overview-toggle');
+
+        async function loadAiOverviewPref() {
+            try {
+                const val = await window.__TAURI__.core.invoke('get_setting', { key: 'ai_overview_enabled' });
+                // Default to enabled (true) if never set
+                aiOverviewToggle.checked = val === null || val === undefined ? true : val === 'true';
+            } catch (err) {
+                console.error("Failed to load AI overview preference:", err);
+            }
+        }
+        loadAiOverviewPref();
+
+        aiOverviewToggle.addEventListener('change', async () => {
+            try {
+                await window.__TAURI__.core.invoke('save_setting', {
+                    key: 'ai_overview_enabled',
+                    value: aiOverviewToggle.checked ? 'true' : 'false'
+                });
+            } catch (err) {
+                console.error("Failed to save AI overview preference:", err);
+            }
+        });
+
+        // ─── Preferences: Clear Data on Exit toggle ───
+        const clearOnExitToggle = document.getElementById('clear-on-exit-toggle');
+
+        async function loadClearOnExitPref() {
+            try {
+                const val = await window.__TAURI__.core.invoke('get_setting', { key: 'clear_on_exit' });
+                clearOnExitToggle.checked = val === 'true';
+            } catch (err) {
+                console.error("Failed to load clear-on-exit preference:", err);
+            }
+        }
+        loadClearOnExitPref();
+
+        clearOnExitToggle.addEventListener('change', async () => {
+            try {
+                await window.__TAURI__.core.invoke('save_setting', {
+                    key: 'clear_on_exit',
+                    value: clearOnExitToggle.checked ? 'true' : 'false'
+                });
+            } catch (err) {
+                console.error("Failed to save clear-on-exit preference:", err);
+            }
+        });
+
+        // ─── Preferences: Image thumbnail ratio ───
+        const imageRatioSelect = document.getElementById('image-ratio-select');
+
+        async function loadImageRatioPref() {
+            try {
+                const val = await window.__TAURI__.core.invoke('get_setting', { key: 'image_thumbnail_ratio' });
+                imageRatioSelect.value = val || 'real';
+            } catch (err) {
+                console.error("Failed to load image ratio preference:", err);
+            }
+        }
+        loadImageRatioPref();
+
+        imageRatioSelect.addEventListener('change', async () => {
+            try {
+                await window.__TAURI__.core.invoke('save_setting', {
+                    key: 'image_thumbnail_ratio',
+                    value: imageRatioSelect.value
+                });
+            } catch (err) {
+                console.error("Failed to save image ratio preference:", err);
+            }
+        });
+
+        const memoryLimitSelect = document.getElementById('memory-limit-select');
+
+        async function loadMemoryLimitPref() {
+            try {
+                const val = await window.__TAURI__.core.invoke('get_setting', { key: 'memory_limit_mb' });
+                memoryLimitSelect.value = val || '0';
+            } catch (err) {
+                console.error("Failed to load memory limit preference:", err);
+            }
+        }
+        loadMemoryLimitPref();
+
+        memoryLimitSelect.addEventListener('change', async () => {
+            try {
+                await window.__TAURI__.core.invoke('save_setting', {
+                    key: 'memory_limit_mb',
+                    value: memoryLimitSelect.value
+                });
+            } catch (err) {
+                console.error("Failed to save memory limit preference:", err);
+            }
+        });
+
+        const disableSwapToggle = document.getElementById('disable-swap-toggle');
+
+        async function loadDisableSwapPref() {
+            try {
+                const val = await window.__TAURI__.core.invoke('get_setting', { key: 'memory_disable_swap' });
+                disableSwapToggle.checked = val === 'true';
+            } catch (err) {
+                console.error("Failed to load disable-swap preference:", err);
+            }
+        }
+        loadDisableSwapPref();
+
+        disableSwapToggle.addEventListener('change', async () => {
+            try {
+                await window.__TAURI__.core.invoke('save_setting', {
+                    key: 'memory_disable_swap',
+                    value: disableSwapToggle.checked ? 'true' : 'false'
+                });
+            } catch (err) {
+                console.error("Failed to save disable-swap preference:", err);
+            }
+        });
+    </script>
+</body>
+</html>

@@ -1,0 +1,13 @@
+.env
+.env
+.env
+.env
+/target/
+src-tauri/target/
+node_modules/
+*.db
+*.sqlite
+*.sqlite3
+.DS_Store
+*.swp
+quark-web-extension/target/

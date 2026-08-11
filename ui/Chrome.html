@@ -1,0 +1,682 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body {
+    background: transparent;
+    width: 100%;
+    height: 74px;
+    overflow: hidden;
+    font-family: 'Cascadia Code', 'Fira Code', monospace;
+    font-size: 13px;
+    color: #c8c8c8;
+    user-select: none;
+  }
+
+  #qb-tabs {
+    background: #111;
+    padding: 6px 10px 0;
+    display: flex;
+    align-items: flex-end;
+    overflow-x: auto;
+    border-bottom: 1px solid #222;
+    height: 36px;
+    scrollbar-width: none;
+  }
+  #qb-tabs::-webkit-scrollbar { display: none; }
+
+  .qb-tab {
+    padding: 4px 12px;
+    color: #c8c8c8;
+    cursor: pointer;
+    border-radius: 3px 3px 0 0;
+    white-space: nowrap;
+    max-width: 180px;
+    min-width: 90px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    position: relative;
+    background: #1a1a1a;
+    margin-right: 2px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+  }
+  .qb-tab-active { color: #fff; background: #0d0d0d; }
+  .qb-tab-favicon { width: 14px; height: 14px; border-radius: 2px; flex-shrink: 0; }
+  .qb-tab-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+  .qb-tab-close {
+    color: #555;
+    font-size: 14px;
+    flex-shrink: 0;
+    margin-left: 2px;
+    line-height: 1;
+  }
+  .qb-tab-close:hover { color: #fff; }
+  .qb-tab-add { color: #444; padding: 4px 8px; cursor: pointer; align-self: center; margin-bottom: 4px; font-size: 16px; }
+  .qb-tab-add:hover { color: #c8c8c8; }
+
+  #qb-navbar {
+    background: rgba(17,17,17,0.97);
+    padding: 4px 8px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    border-bottom: 1px solid #1e1e1e;
+    height: 38px;
+  }
+
+  .qb-btn { color: #555; cursor: pointer; padding: 2px 6px; font-size: 14px; flex-shrink: 0; }
+  .qb-btn:hover { color: #c8c8c8; }
+
+  #qb-urlbar {
+    flex: 1;
+    background: #1a1a1a;
+    border: 1px solid #2a2a2a;
+    border-radius: 3px;
+    padding: 3px 8px;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+    overflow: hidden;
+  }
+  #qb-urlbar:focus-within { border-color: #4ade80; }
+
+  #qb-scheme { color: #4ade80; font-size: 12px; flex-shrink: 0; }
+  #qb-input {
+    flex: 1;
+    background: transparent;
+    border: none;
+    outline: none;
+    color: #c8c8c8;
+    font-family: inherit;
+    font-size: 12px;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  #qb-star-btn {
+    color: #555;
+    font-size: 18px;
+    cursor: pointer;
+    flex-shrink: 0;
+    padding: 0 4px;
+  }
+  #qb-star-btn:hover { color: #c8c8c8; }
+
+  #qb-offline-toggle {
+    color: #888;
+    cursor: pointer;
+    font-size: 16px;
+    flex-shrink: 0;
+    padding: 0 4px;
+    transition: color 0.2s;
+  }
+  #qb-offline-toggle:hover { color: #4ade80; }
+
+  /* Sidebars */
+  #qb-bookmarks-sidebar, #qb-history-sidebar, #qb-offline-sidebar {
+    position: fixed;
+    top: 74px;
+    width: 280px;
+    height: calc(100vh - 74px);
+    background: #111;
+    border: 1px solid #222;
+    z-index: 999999;
+    overflow-y: auto;
+    transition: transform 0.3s cubic-bezier(0.4,0,0.2,1);
+    font-family: 'Cascadia Code', monospace;
+    font-size: 13px;
+  }
+  #qb-bookmarks-sidebar { right: 0; transform: translateX(100%); border-right: none; }
+  #qb-bookmarks-sidebar.qb-open { transform: translateX(0); }
+  #qb-history-sidebar { left: 0; transform: translateX(-100%); border-left: none; }
+  #qb-history-sidebar.qb-open { transform: translateX(0); }
+  #qb-offline-sidebar { right: 0; transform: translateX(100%); border-right: none; }
+  #qb-offline-sidebar.qb-open { transform: translateX(0); }
+
+  .qb-bookmark-row {
+    display: flex;
+    align-items: center;
+    padding: 8px 14px;
+    border-bottom: 1px solid #1a1a1a;
+    cursor: pointer;
+    gap: 8px;
+  }
+  .qb-bookmark-row:hover { background: #1a1a1a; }
+  .qb-bookmark-text { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #c8c8c8; font-size: 12px; }
+  .qb-bookmark-del { color: #555; cursor: pointer; font-size: 16px; flex-shrink: 0; }
+  .qb-bookmark-del:hover { color: #ef4444; }
+  .qb-rename-btn { color: #555; cursor: pointer; font-size: 13px; flex-shrink: 0; }
+  .qb-rename-btn:hover { color: #4ade80; }
+  #qb-bookmark-empty { padding: 20px; color: #555; text-align: center; font-size: 12px; }
+
+  .qb-history-row {
+    display: flex;
+    align-items: center;
+    padding: 8px 14px;
+    border-bottom: 1px solid #1a1a1a;
+    cursor: pointer;
+    gap: 8px;
+  }
+  .qb-history-row:hover { background: #1a1a1a; }
+
+  #qb-history-tracking-toggle { cursor: pointer; font-size: 16px; transition: color 0.2s; }
+  .tracking-paused { color: #ef4444 !important; }
+
+  .qb-offline-row {
+    display: flex;
+    align-items: center;
+    padding: 8px 14px;
+    border-bottom: 1px solid #1a1a1a;
+    cursor: pointer;
+    gap: 8px;
+  }
+  .qb-offline-row:hover { background: #1a1a1a; color: #4ade80; }
+
+  #qb-cursor-tooltip {
+    position: fixed;
+    background: #000;
+    border: 1px solid #2a2a2a;
+    color: #4ade80;
+    padding: 3px 8px;
+    font-family: monospace;
+    font-size: 11px;
+    border-radius: 4px;
+    z-index: 2147483647;
+    pointer-events: none;
+    opacity: 0;
+    visibility: hidden;
+    white-space: nowrap;
+    transition: opacity 0.1s;
+  }
+</style>
+</head>
+<body>
+  <div id="qb-tabs"></div>
+  <div id="qb-navbar">
+    <span class="qb-btn" id="qb-history-toggle" title="History">🗘</span>
+    <span class="qb-btn" id="qb-back">←</span>
+    <span class="qb-btn" id="qb-fwd">→</span>
+    <span class="qb-btn" id="qb-reload">↺</span>
+    <div id="qb-urlbar">
+      <span id="qb-scheme">https://</span>
+      <input id="qb-input" spellcheck="false" placeholder="Search or enter URL..." autocomplete="off" />
+    </div>
+    <span id="qb-offline-toggle" title="Offline Pages">🗈</span>
+    <span id="qb-star-btn" title="Bookmarks">★</span>
+  </div>
+
+  <div id="qb-bookmarks-sidebar"></div>
+  <div id="qb-history-sidebar"></div>
+  <div id="qb-offline-sidebar"></div>
+  <div id="qb-cursor-tooltip"></div>
+
+<script>
+const tauri = {
+  invoke: (cmd, args = {}) => window.__TAURI__.core.invoke(cmd, args),
+  event: window.__TAURI__.event
+};
+
+const iconFallback = "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23666666' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><circle cx='12' cy='12' r='10'></circle><path d='M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20'></path><path d='M2 12h20'></path></svg>";
+
+let isCreatingTab = false;
+let currentUrl = '';
+
+// ── Listen for page navigation events from page webviews ──
+tauri.event.listen('page-navigated', (event) => {
+  const { url, title } = event.payload;
+  currentUrl = url;
+  updateUrlBar(url);
+  refreshTabs();
+});
+
+function updateUrlBar(url) {
+  const input = document.getElementById('qb-input');
+  const scheme = document.getElementById('qb-scheme');
+  if (!input || !scheme) return;
+  if (!url || url.includes('home.html') || url.includes('error.html')) {
+    input.value = '';
+    input.placeholder = 'Search or enter URL...';
+    scheme.textContent = 'https://';
+    return;
+  }
+  if (url.includes('search.html')) {
+    const q = new URLSearchParams(url.split('?')[1] || '').get('q') || '';
+    input.value = q;
+    input.placeholder = 'Search or enter URL...';
+    scheme.textContent = 'https://';
+    return;
+  }
+  if (url.includes('ai.html')) {
+    input.value = '';
+    input.placeholder = 'Quark AI';
+    scheme.textContent = 'https://';
+    return;
+  }
+  const clean = url.replace(/^https?:\/\//, '');
+  input.value = clean;
+  scheme.textContent = url.startsWith('https') ? 'https://' : 'http://';
+}
+
+// ── Tabs ──
+async function refreshTabs() {
+  try {
+    const [tabs, activeId] = await tauri.invoke('get_tabs');
+    const tabsEl = document.getElementById('qb-tabs');
+    if (!tabsEl) return;
+    tabsEl.innerHTML = '';
+    const tooltip = document.getElementById('qb-cursor-tooltip');
+
+    tabs.forEach(t => {
+      const el = document.createElement('div');
+      el.className = 'qb-tab' + (t.id === activeId ? ' qb-tab-active' : '');
+
+      const fav = document.createElement('img');
+      fav.className = 'qb-tab-favicon';
+      if (t.url && t.url.startsWith('http')) {
+        try {
+          const u = new URL(t.url);
+          fav.src = 'https://icons.duckduckgo.com/ip3/' + u.hostname + '.ico';
+          fav.onerror = () => { fav.src = iconFallback; };
+        } catch { fav.src = iconFallback; }
+      } else { fav.src = iconFallback; }
+      el.appendChild(fav);
+
+      const title = document.createElement('span');
+      title.className = 'qb-tab-title';
+      title.textContent = t.title || 'New Tab';
+      el.appendChild(title);
+
+      const close = document.createElement('span');
+      close.className = 'qb-tab-close';
+      close.textContent = '×';
+      close.addEventListener('click', e => {
+        e.stopPropagation();
+        tauri.invoke('close_tab', { id: t.id });
+      });
+      el.appendChild(close);
+
+      el.addEventListener('mouseenter', e => {
+        if (tooltip) {
+          tooltip.textContent = (!t.url || t.url.includes('home.html') || t.url.includes('error.html')) ? 'New Tab' : t.url;
+          tooltip.style.left = (e.clientX + 14) + 'px';
+          tooltip.style.top = (e.clientY + 16) + 'px';
+          tooltip.style.opacity = '1';
+          tooltip.style.visibility = 'visible';
+        }
+      });
+      el.addEventListener('mousemove', e => {
+        if (tooltip) {
+          tooltip.style.left = e.clientX + 'px';
+          tooltip.style.top = e.clientY + 'px';
+        }
+      });
+      el.addEventListener('mouseleave', () => {
+        if (tooltip) { tooltip.style.opacity = '0'; tooltip.style.visibility = 'hidden'; }
+      });
+      el.addEventListener('click', () => {
+        if (t.id !== activeId) tauri.invoke('switch_tab', { id: t.id });
+      });
+
+      tabsEl.appendChild(el);
+    });
+
+    const add = document.createElement('span');
+    add.className = 'qb-tab-add';
+    add.textContent = '+';
+    add.addEventListener('click', () => tauri.invoke('new_tab', { url: null }));
+    tabsEl.appendChild(add);
+
+  } catch(e) { console.error('Tab refresh error:', e); }
+}
+
+// ── URL bar ──
+const input = document.getElementById('qb-input');
+
+input.addEventListener('keydown', async e => {
+  if (e.key !== 'Enter') return;
+  let url = input.value.trim();
+  if (!url) return;
+
+  if (!url.startsWith('http') && !url.includes('.')) {
+    await tauri.invoke('navigate', { url: `search.html?q=${encodeURIComponent(url)}` });
+    refreshTabs();
+    return;
+  }
+  if (!url.startsWith('http')) url = 'https://' + url;
+
+  try {
+    await fetch(url, { mode: 'no-cors', credentials: 'omit' });
+    await tauri.invoke('navigate', { url });
+    refreshTabs();
+  } catch {
+    tauri.invoke('trigger_error_screen', {});
+  }
+});
+
+// ── Nav buttons ──
+document.getElementById('qb-back').onclick = () => tauri.invoke('go_back');
+document.getElementById('qb-fwd').onclick = () => tauri.invoke('go_forward');
+document.getElementById('qb-reload').onclick = () => tauri.invoke('reload_tab');
+
+// ── Keyboard shortcuts ──
+window.addEventListener('keydown', e => {
+  if (e.ctrlKey && e.key === 'l') { e.preventDefault(); input.focus(); input.select(); }
+  if (e.ctrlKey && e.shiftKey && e.key === 'T') { e.preventDefault(); tauri.invoke('reopen_tab').catch(() => {}); }
+  if (e.ctrlKey && e.key === 't') {
+    e.preventDefault();
+    if (!isCreatingTab) {
+      isCreatingTab = true;
+      tauri.invoke('new_tab', { url: null }).then(() => setTimeout(() => { isCreatingTab = false; }, 100)).catch(() => { isCreatingTab = false; });
+    }
+  }
+  if (e.ctrlKey && e.key === 'w') {
+    e.preventDefault();
+    tauri.invoke('get_tabs').then(([tabs, activeId]) => tauri.invoke('close_tab', { id: activeId }));
+  }
+  if (e.altKey && e.key >= '1' && e.key <= '9') {
+    e.preventDefault();
+    tauri.invoke('get_tabs').then(([tabs, activeId]) => {
+      const t = tabs[parseInt(e.key) - 1];
+      if (t && t.id !== activeId) tauri.invoke('switch_tab', { id: t.id });
+    });
+  }
+  if (e.altKey && e.key === 'ArrowLeft') { e.preventDefault(); tauri.invoke('go_back'); }
+  if (e.altKey && e.key === 'ArrowRight') { e.preventDefault(); tauri.invoke('go_forward'); }
+}, true);
+
+// ── Bookmarks ──
+async function getBookmarks() {
+  try { return await tauri.invoke('get_bookmarks'); } catch { return []; }
+}
+
+async function renderBookmarksSidebar() {
+  const sidebar = document.getElementById('qb-bookmarks-sidebar');
+  if (!sidebar) return;
+  sidebar.innerHTML = '';
+
+  const addRow = document.createElement('div');
+  addRow.className = 'qb-bookmark-row';
+  addRow.style.cssText = 'color:#4ade80;font-weight:bold;justify-content:center;background:#151515;';
+  addRow.textContent = '+ Bookmark This Page';
+  addRow.onclick = async e => {
+    e.stopPropagation();
+    let url = currentUrl;
+    if (!url || url.includes('home.html') || url.includes('error.html')) { alert('Cannot bookmark this page!'); return; }
+    if (!/^https?:\/\//i.test(url)) url = 'https://' + url;
+
+    const existing = document.getElementById('qb-bookmark-input-row');
+    if (existing) existing.remove();
+
+    const inputRow = document.createElement('div');
+    inputRow.id = 'qb-bookmark-input-row';
+    inputRow.style.cssText = 'padding:8px 14px;background:#1a1a1a;border-bottom:1px solid #222;';
+    inputRow.innerHTML = `
+      <input id="qb-bookmark-title-input" value="${url}"
+        style="width:100%;background:#111;border:1px solid #333;color:#fff;padding:5px 8px;border-radius:4px;font-family:monospace;font-size:12px;box-sizing:border-box;outline:none;"
+        placeholder="Bookmark name..." />
+      <div style="display:flex;gap:6px;margin-top:6px;">
+        <button id="qb-bookmark-save-btn" style="flex:1;background:#4ade80;color:#000;border:none;padding:5px;border-radius:4px;cursor:pointer;font-family:monospace;font-size:12px;font-weight:bold;">Save</button>
+        <button id="qb-bookmark-cancel-btn" style="flex:1;background:#222;color:#aaa;border:1px solid #333;padding:5px;border-radius:4px;cursor:pointer;font-family:monospace;font-size:12px;">Cancel</button>
+      </div>`;
+    sidebar.insertBefore(inputRow, sidebar.children[1] || null);
+
+    const titleInput = document.getElementById('qb-bookmark-title-input');
+    titleInput.focus(); titleInput.select();
+    document.getElementById('qb-bookmark-cancel-btn').onclick = () => inputRow.remove();
+    document.getElementById('qb-bookmark-save-btn').onclick = async () => {
+      const title = titleInput.value.trim();
+      inputRow.remove();
+      await tauri.invoke('add_bookmark', { title: title || url, url });
+      renderBookmarksSidebar();
+    };
+    titleInput.addEventListener('keydown', async e => {
+      if (e.key === 'Enter') { const t = titleInput.value.trim(); inputRow.remove(); await tauri.invoke('add_bookmark', { title: t || url, url }); renderBookmarksSidebar(); }
+      if (e.key === 'Escape') inputRow.remove();
+    });
+  };
+  sidebar.appendChild(addRow);
+
+  const list = await getBookmarks();
+  if (!list || list.length === 0) {
+    const empty = document.createElement('div');
+    empty.id = 'qb-bookmark-empty';
+    empty.textContent = 'No saved bookmarks';
+    sidebar.appendChild(empty);
+    return;
+  }
+
+  list.forEach(bm => {
+    const row = document.createElement('div');
+    row.className = 'qb-bookmark-row';
+
+    const fav = document.createElement('img');
+    fav.style.cssText = 'width:16px;height:16px;border-radius:2px;flex-shrink:0;';
+    const domain = bm.url.replace(/^(https?:\/\/)?(www\.)?/, '').split('/')[0].split('?')[0];
+    fav.src = domain ? 'https://www.google.com/s2/favicons?sz=32&domain=' + domain : iconFallback;
+    fav.onerror = () => { fav.src = iconFallback; };
+    row.appendChild(fav);
+
+    const label = document.createElement('span');
+    label.className = 'qb-bookmark-text';
+    label.textContent = bm.title;
+    label.onclick = e => { e.stopPropagation(); tauri.invoke('navigate', { url: bm.url }); };
+    row.appendChild(label);
+
+    const renameBtn = document.createElement('span');
+    renameBtn.className = 'qb-rename-btn';
+    renameBtn.textContent = '✎';
+    renameBtn.onclick = e => {
+      e.stopPropagation();
+      row.innerHTML = '';
+      row.style.padding = '6px 10px';
+      const inp = document.createElement('input');
+      inp.type = 'text'; inp.value = bm.title;
+      inp.style.cssText = 'flex:1;background:#222;border:1px solid #4ade80;color:#fff;padding:3px 7px;border-radius:4px;font-size:12px;outline:none;font-family:monospace;min-width:0;';
+      row.appendChild(inp);
+      const ok = document.createElement('span'); ok.textContent = '✓'; ok.style.cssText = 'color:#4ade80;cursor:pointer;padding:0 6px;font-size:15px;flex-shrink:0;'; row.appendChild(ok);
+      const x = document.createElement('span'); x.textContent = '✕'; x.style.cssText = 'color:#ef4444;cursor:pointer;padding:0 4px;font-size:15px;flex-shrink:0;'; row.appendChild(x);
+      inp.focus(); inp.select();
+      const doRename = async () => { const t = inp.value.trim(); if (t && t !== bm.title) await tauri.invoke('rename_bookmark', { url: bm.url, title: t }); renderBookmarksSidebar(); };
+      ok.onclick = e => { e.stopPropagation(); doRename(); };
+      x.onclick = e => { e.stopPropagation(); renderBookmarksSidebar(); };
+      inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); doRename(); } if (e.key === 'Escape') { e.preventDefault(); renderBookmarksSidebar(); } };
+    };
+    row.appendChild(renameBtn);
+
+    const del = document.createElement('span');
+    del.className = 'qb-bookmark-del'; del.textContent = '×';
+    del.onclick = async e => { e.stopPropagation(); await tauri.invoke('delete_bookmark', { url: bm.url }); renderBookmarksSidebar(); };
+    row.appendChild(del);
+
+    sidebar.appendChild(row);
+  });
+}
+
+document.getElementById('qb-star-btn').onclick = e => {
+  e.stopPropagation();
+  const sidebar = document.getElementById('qb-bookmarks-sidebar');
+  const isOpen = sidebar.classList.toggle('qb-open');
+  if (isOpen) { renderBookmarksSidebar(); document.getElementById('qb-history-sidebar').classList.remove('qb-open'); document.getElementById('qb-offline-sidebar').classList.remove('qb-open'); }
+};
+
+// ── History ──
+async function renderHistorySidebar() {
+  const sidebar = document.getElementById('qb-history-sidebar');
+  if (!sidebar) return;
+  sidebar.innerHTML = '';
+
+  const heading = document.createElement('div');
+  heading.style.cssText = 'padding:12px 14px;border-bottom:1px solid #222;display:flex;justify-content:space-between;align-items:center;';
+  heading.innerHTML = `<span style="color:#4ade80;font-size:14px;">Browsing History</span><span id="qb-history-tracking-toggle" title="History Tracking">⛭</span>`;
+  sidebar.appendChild(heading);
+
+  const trackBtn = document.getElementById('qb-history-tracking-toggle');
+  tauri.invoke('get_history_tracking_status').then(enabled => {
+    trackBtn.style.color = enabled ? '#4ade80' : '#ef4444';
+    trackBtn.classList.toggle('tracking-paused', !enabled);
+  }).catch(() => { trackBtn.style.color = '#4ade80'; });
+
+  trackBtn.onclick = e => {
+    e.stopPropagation();
+    tauri.invoke('toggle_history_tracking').then(enabled => {
+      trackBtn.style.color = enabled ? '#4ade80' : '#ef4444';
+      trackBtn.classList.toggle('tracking-paused', !enabled);
+    });
+  };
+
+  const list = await tauri.invoke('get_history').catch(() => []);
+  if (!list || list.length === 0) {
+    const empty = document.createElement('div');
+    empty.style.cssText = 'padding:20px;color:#555;text-align:center;font-size:12px;';
+    empty.textContent = 'No history yet';
+    sidebar.appendChild(empty);
+    return;
+  }
+
+  list.forEach(item => {
+    const row = document.createElement('div');
+    row.className = 'qb-history-row';
+
+    const fav = document.createElement('img');
+    fav.style.cssText = 'width:14px;height:14px;border-radius:2px;flex-shrink:0;';
+    const domain = item.url.replace(/^(https?:\/\/)?(www\.)?/, '').split('/')[0].split('?')[0];
+    fav.src = domain && item.url.startsWith('http') ? 'https://www.google.com/s2/favicons?sz=32&domain=' + domain : iconFallback;
+    fav.onerror = () => { fav.src = iconFallback; };
+    row.appendChild(fav);
+
+    const label = document.createElement('span');
+    label.className = 'qb-bookmark-text';
+    label.textContent = item.title || item.url;
+    label.onclick = e => { e.stopPropagation(); tauri.invoke('navigate', { url: item.url }); };
+    row.appendChild(label);
+
+    const del = document.createElement('span');
+    del.className = 'qb-bookmark-del'; del.textContent = '×';
+    del.onclick = async e => { e.stopPropagation(); await tauri.invoke('delete_history', { url: item.url }); renderHistorySidebar(); };
+    row.appendChild(del);
+
+    sidebar.appendChild(row);
+  });
+}
+
+document.getElementById('qb-history-toggle').onclick = e => {
+  e.stopPropagation();
+  const sidebar = document.getElementById('qb-history-sidebar');
+  const isOpen = sidebar.classList.toggle('qb-open');
+  if (isOpen) { renderHistorySidebar(); document.getElementById('qb-bookmarks-sidebar').classList.remove('qb-open'); document.getElementById('qb-offline-sidebar').classList.remove('qb-open'); }
+};
+
+document.addEventListener('click', e => {
+  const hist = document.getElementById('qb-history-sidebar');
+  const histBtn = document.getElementById('qb-history-toggle');
+  if (hist && hist.classList.contains('qb-open') && !hist.contains(e.target) && e.target !== histBtn) hist.classList.remove('qb-open');
+  const bm = document.getElementById('qb-bookmarks-sidebar');
+  const bmBtn = document.getElementById('qb-star-btn');
+  if (bm && bm.classList.contains('qb-open') && !bm.contains(e.target) && e.target !== bmBtn) bm.classList.remove('qb-open');
+});
+
+// ── Offline sidebar ──
+async function renderOfflineSidebar() {
+  const sidebar = document.getElementById('qb-offline-sidebar');
+  if (!sidebar) return;
+  sidebar.innerHTML = '';
+  let renameMode = false;
+
+  const heading = document.createElement('div');
+  heading.style.cssText = 'padding:12px 14px;border-bottom:1px solid #222;display:flex;flex-direction:column;gap:10px;';
+  heading.innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center;">
+      <span style="color:#4ade80;font-size:14px;">Offline Archives</span>
+      <span id="qb-offline-rename-toggle" style="cursor:pointer;font-size:16px;color:#555;">🖉</span>
+    </div>
+    <div id="qb-offline-save-current" style="background:#1a1a1a;border:1px solid #333;color:#4ade80;padding:6px 10px;border-radius:4px;text-align:center;cursor:pointer;font-size:12px;font-weight:bold;">
+      + Save Current Page Offline
+    </div>`;
+  sidebar.appendChild(heading);
+
+  document.getElementById('qb-offline-rename-toggle').onclick = e => {
+    e.stopPropagation();
+    renameMode = !renameMode;
+    e.target.style.color = renameMode ? '#4ade80' : '#555';
+  };
+
+  document.getElementById('qb-offline-save-current').onclick = async e => {
+    e.stopPropagation();
+    let url = currentUrl;
+    if (!url || url.includes('home.html') || url.includes('error.html')) { alert('Cannot save this page!'); return; }
+    if (!/^https?:\/\//i.test(url)) url = 'https://' + url;
+    const btn = e.target;
+    btn.textContent = 'Saving...'; btn.style.opacity = '0.6'; btn.style.pointerEvents = 'none';
+    try {
+      await tauri.invoke('save_page_offline', { title: url, url, htmlContent: '' });
+      btn.textContent = '✓ Saved!'; btn.style.color = '#4ade80';
+      setTimeout(() => { btn.textContent = '+ Save Current Page Offline'; btn.style.opacity = '1'; btn.style.pointerEvents = 'auto'; }, 2000);
+      renderOfflineSidebar();
+    } catch(err) { btn.textContent = '+ Save Current Page Offline'; btn.style.opacity = '1'; btn.style.pointerEvents = 'auto'; alert('Error: ' + err); }
+  };
+
+  try {
+    const list = await tauri.invoke('get_offline_catalog');
+    if (!list || list.length === 0) {
+      const empty = document.createElement('div');
+      empty.style.cssText = 'padding:20px;color:#555;text-align:center;font-size:12px;';
+      empty.textContent = 'No offline pages saved yet.';
+      sidebar.appendChild(empty);
+      return;
+    }
+    list.forEach(item => {
+      const row = document.createElement('div');
+      row.className = 'qb-offline-row';
+      const label = document.createElement('span');
+      label.className = 'qb-bookmark-text';
+      label.textContent = item.title || item.url;
+      label.onclick = e => {
+        e.stopPropagation();
+        if (renameMode) {
+          renameMode = false;
+          row.innerHTML = '';
+          const inp = document.createElement('input');
+          inp.value = item.title || item.url;
+          inp.style.cssText = 'flex:1;background:#222;border:1px solid #4ade80;color:#fff;padding:3px 7px;border-radius:4px;font-size:12px;outline:none;font-family:monospace;min-width:0;';
+          row.appendChild(inp);
+          const ok = document.createElement('span'); ok.textContent = '✓'; ok.style.cssText = 'color:#4ade80;cursor:pointer;padding:0 6px;flex-shrink:0;'; row.appendChild(ok);
+          const x = document.createElement('span'); x.textContent = '✕'; x.style.cssText = 'color:#ef4444;cursor:pointer;padding:0 4px;flex-shrink:0;'; row.appendChild(x);
+          inp.focus(); inp.select();
+          const doRename = async () => { const t = inp.value.trim(); if (t) await tauri.invoke('rename_offline_page', { url: item.url, title: t }); renderOfflineSidebar(); };
+          ok.onclick = e => { e.stopPropagation(); doRename(); };
+          x.onclick = e => { e.stopPropagation(); renderOfflineSidebar(); };
+          inp.onkeydown = e => { if (e.key === 'Enter') doRename(); if (e.key === 'Escape') renderOfflineSidebar(); };
+        } else {
+          sidebar.classList.remove('qb-open');
+          tauri.invoke('load_offline_page', { url: item.url });
+        }
+      };
+      row.appendChild(label);
+      const del = document.createElement('span'); del.className = 'qb-bookmark-del'; del.textContent = '×';
+      del.onclick = async e => { e.stopPropagation(); await tauri.invoke('delete_offline_page', { url: item.url }); renderOfflineSidebar(); };
+      row.appendChild(del);
+      sidebar.appendChild(row);
+    });
+  } catch(e) { console.error('Offline catalog error:', e); }
+}
+
+document.getElementById('qb-offline-toggle').onclick = e => {
+  e.stopPropagation();
+  const sidebar = document.getElementById('qb-offline-sidebar');
+  const isOpen = sidebar.classList.toggle('qb-open');
+  if (isOpen) { renderOfflineSidebar(); document.getElementById('qb-bookmarks-sidebar').classList.remove('qb-open'); document.getElementById('qb-history-sidebar').classList.remove('qb-open'); }
+};
+
+// Initial load
+refreshTabs();
+</script>
+</body>
+</html>
