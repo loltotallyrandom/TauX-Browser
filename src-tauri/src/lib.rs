@@ -98,6 +98,18 @@ struct HttpState {
     client: reqwest::Client,
 }
 
+// The real maximized window bounds, captured directly from GTK's own
+// native maximize (win.inner_size() right after .maximized(true) settles
+// at startup) rather than re-derived by asking GDK for the monitor
+// workarea on every click. Debug logging showed GDK's workarea() query
+// reports the raw monitor size (768 tall) on this WM, while GTK's actual
+// maximize - which correctly avoids a ~32px panel - lands at 736. The
+// workarea query simply isn't trustworthy here, so we capture the one
+// value we've confirmed is correct and reuse it, instead of re-asking a
+// source we now know can lie. (x, y, width, height) - None until the
+// startup poll loop has observed a stable, actually-maximized window.
+struct KnownMaximizedBounds(Mutex<Option<(i32, i32, i32, i32)>>);
+
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
 pub struct HistoryTrackingState(pub AtomicBool);
@@ -1926,7 +1938,18 @@ fn create_child_webview(window: &tauri::Window, id: u32, url: &str, visible: boo
         .map_err(|e| e.to_string())?;
 
     if let Some(wv) = window.app_handle().get_webview(&tab_label(id)) {
-        force_gtk_bounds(&wv, 0, CHROME_WEBVIEW_HEIGHT as i32, w as i32, h as i32);
+        // Same QB_NO_RAISE debug escape as layout_all_tabs - this is a
+        // SEPARATE initial-placement call for a just-created tab, so the
+        // off-screen override there doesn't cover it; a brand new tab was
+        // still landing at its normal position (covering chrome/an
+        // attached inspector) until it got repositioned by the next
+        // actual layout_all_tabs call, which is what produced the "only
+        // visible for a moment before home.html paints" symptom.
+        if std::env::var("QB_NO_RAISE").is_ok() {
+            force_gtk_bounds(&wv, -100000, -100000, w as i32, h as i32);
+        } else {
+            force_gtk_bounds(&wv, 0, CHROME_WEBVIEW_HEIGHT as i32, w as i32, h as i32);
+        }
     }
 
     let app_handle = window.app_handle();
@@ -2177,6 +2200,55 @@ fn force_gtk_bounds(webview: &tauri::Webview, x: i32, y: i32, w: i32, h: i32) {
 #[cfg(not(target_os = "linux"))]
 fn force_gtk_bounds(_webview: &tauri::Webview, _x: i32, _y: i32, _w: i32, _h: i32) {}
 
+// wv.close() alone isn't reliable for tab webviews: their GTK widget was
+// manually reparented out of Tauri's own GtkBox and into our shared
+// GtkFixed by force_gtk_bounds() above, which Tauri's own close() path
+// doesn't know about - it can silently fail to actually find/destroy the
+// widget there. That leaves the real WebKitWebView (and its WebProcess)
+// alive even though state.tabs has already dropped the tab and the UI
+// shows it gone - exactly the "processes pile up behind a closed tab"
+// symptom. This reaches past Tauri the same way force_gtk_bounds does and
+// destroys the actual GTK widget directly, so cleanup doesn't depend on
+// Tauri's bookkeeping matching reality.
+#[cfg(target_os = "linux")]
+fn force_destroy_gtk_widget(webview: &tauri::Webview) {
+    let app = webview.app_handle().clone();
+    let _ = webview.with_webview(move |platform_webview| {
+        use webkit2gtk::glib::Cast;
+        use gtk::prelude::*;
+
+        let widget = platform_webview.inner();
+
+        let container_state = app.state::<LinuxFixedContainer>();
+        let fixed = {
+            let guard = container_state.0.lock().unwrap();
+            guard.as_ref().map(|f| f.0.clone())
+        };
+        if let Some(fixed) = fixed {
+            let in_fixed = widget
+                .parent()
+                .map(|p| p == fixed.clone().upcast::<gtk::Widget>())
+                .unwrap_or(false);
+            if in_fixed {
+                fixed.remove(&widget);
+            }
+        }
+
+        // Actually tears down the WebKitWebView and lets its WebProcess
+        // exit, regardless of what Tauri's own close() did or didn't
+        // manage above. unsafe: destroy() is only safe when nothing else
+        // still holds/uses this widget afterward - guaranteed here since
+        // this only runs on the wv.close()-failed fallback path, and the
+        // widget has just been removed from our Fixed above.
+        unsafe {
+            widget.destroy();
+        }
+    });
+}
+
+#[cfg(not(target_os = "linux"))]
+fn force_destroy_gtk_widget(_webview: &tauri::Webview) {}
+
 fn create_chrome_webview(window: &tauri::Window) -> Result<(), String> {
     let size = window.inner_size().map_err(|e| e.to_string())?;
     let scale = window.scale_factor().unwrap_or(1.0);
@@ -2213,7 +2285,11 @@ fn create_chrome_webview(window: &tauri::Window) -> Result<(), String> {
         // Start with clicks only landing on the top bar strip; chrome.html
         // will report the real bar height + any open sidebar/modal via
         // set_chrome_click_regions once it's loaded.
-        set_gtk_input_shape(&wv, &[(0.0, 0.0, w, CHROME_WEBVIEW_HEIGHT)]);
+        if std::env::var("QB_NO_RAISE").is_ok() {
+            set_gtk_input_shape(&wv, &[(0.0, 0.0, 100000.0, 100000.0)]);
+        } else {
+            set_gtk_input_shape(&wv, &[(0.0, 0.0, w, CHROME_WEBVIEW_HEIGHT)]);
+        }
     }
 
     Ok(())
@@ -2243,6 +2319,24 @@ fn layout_all_tabs(app: &tauri::AppHandle, state: &TabState, physical_size: taur
         .and_then(|w| w.scale_factor().ok())
         .unwrap_or(1.0);
     let logical = physical_size.to_logical::<f64>(scale);
+    // Same QB_NO_RAISE debug escape used by raise_gtk_widget/restack_above
+    // (see those for why) - here it pushes every content webview
+    // off-screen entirely, so chrome (and an attached WebInspector pane,
+    // which can grow past our forced CHROME_WEBVIEW_HEIGHT and otherwise
+    // gets covered by content sitting right below it) has the whole
+    // window to itself with nothing left to overlap it.
+    if std::env::var("QB_NO_RAISE").is_ok() {
+        for id in state.tabs.lock().unwrap().iter().map(|t| t.id).collect::<Vec<u32>>() {
+            if let Some(wv) = app.get_webview(&tab_label(id)) {
+                wv.set_bounds(tauri::Rect {
+                    position: tauri::Position::Logical(LogicalPosition::new(-100000.0, -100000.0)),
+                    size: tauri::Size::Logical(LogicalSize::new(logical.width, logical.height)),
+                }).ok();
+                force_gtk_bounds(&wv, -100000, -100000, logical.width as i32, logical.height as i32);
+            }
+        }
+        return;
+    }
     let (y, content_h) = if chrome_hidden {
         (0.0, logical.height)
     } else {
@@ -2480,6 +2574,236 @@ fn delete_bookmark(app: tauri::AppHandle, url: String, state: State<'_, CoreBook
 }
 
 #[tauri::command]
+fn get_current_monitor_bounds(app: tauri::AppHandle, window: tauri::Window) -> Result<(i32, i32, i32, i32), String> {
+    // Prefer the bounds captured directly from GTK's own native maximize
+    // at startup (see KnownMaximizedBounds / the startup poll loop) over
+    // asking GDK for the monitor workarea below. We confirmed via debug
+    // logging that gdk_monitor_get_workarea() reports the raw monitor
+    // size (768 tall) on at least some window managers, while GTK's own
+    // maximize - which correctly reserves space for a panel - lands at
+    // the true usable height (736). The workarea query can't be trusted
+    // as the source of truth here, so we reuse the one number we've
+    // actually verified is correct instead of re-deriving it every click.
+    if let Some(known) = app.try_state::<KnownMaximizedBounds>() {
+        if let Some(bounds) = *known.0.lock().unwrap() {
+            return Ok(bounds);
+        }
+    }
+
+    // window.screen inside the embedded WebKitGTK chrome webview doesn't
+    // reliably report the real monitor size on Linux (unlike WebView2 on
+    // Windows, where it's fine) - so the maximize button's JS was
+    // computing a bogus target size there. Querying the monitor directly
+    // from Rust sidesteps that entirely, and doesn't need any extra
+    // frontend capability grant the way calling win.currentMonitor() from
+    // JS would.
+    //
+    // Tauri's monitor.size() is the raw display resolution, NOT the
+    // actual usable/maximized area - it doesn't account for panels/docks
+    // reserving screen space. That was the real bug behind the maximize
+    // button appearing to do nothing: the real "maximized" window size
+    // (e.g. 1366x736 with a 32px panel) never matched this raw value
+    // (1366x768), so isMaximized was always false and it kept
+    // re-maximizing instead of ever restoring down. GDK's workarea()
+    // (unlike Tauri's monitor API) does account for reserved panel space,
+    // so ask GTK directly for that instead.
+    #[cfg(target_os = "linux")]
+    {
+        // IMPORTANT: with_webview() on Linux doesn't run its closure
+        // synchronously - it just posts a message onto the GTK/tao main
+        // event loop proxy and returns immediately. This command runs on
+        // a Tauri worker thread, not the main thread, so the closure
+        // below hasn't run yet by the time control returns here. Reading
+        // a plain Mutex<Option<_>> right after calling with_webview (the
+        // old code) would almost always see it empty and silently fall
+        // through to the raw-monitor-resolution fallback below - which
+        // is the actual root cause of the maximize button repeatedly
+        // targeting the full screen height instead of the real workarea.
+        // A channel with a bounded wait fixes that: we block this worker
+        // thread (not the GTK thread) until the main thread actually
+        // delivers the result, or give up after a short timeout so we
+        // never hang the command if something goes wrong.
+        if let Some(wv) = app.get_webview("chrome") {
+            let (tx, rx) = std::sync::mpsc::channel::<(i32, i32, i32, i32)>();
+            let with_webview_result = wv.with_webview(move |platform_webview| {
+                use gtk::prelude::*;
+                let widget = platform_webview.inner();
+                if let Some(gdk_window) = widget.window() {
+                    let display = gdk_window.display();
+                    if let Some(monitor) = display.monitor_at_window(&gdk_window) {
+                        let rect = monitor.workarea();
+                        let _ = tx.send((rect.x(), rect.y(), rect.width(), rect.height()));
+                    }
+                }
+                // If we get here without sending, `tx` is dropped and
+                // `rx.recv_timeout` below will fail fast with
+                // Disconnected instead of waiting out the full timeout.
+            });
+
+            if with_webview_result.is_ok() {
+                if let Ok(bounds) = rx.recv_timeout(std::time::Duration::from_millis(250)) {
+                    return Ok(bounds);
+                }
+                eprintln!(
+                    "[get_current_monitor_bounds] GDK workarea query timed out/failed, falling back to raw monitor size"
+                );
+            }
+        }
+    }
+
+    // Fallback (non-Linux, or if the GDK workarea query above didn't
+    // produce anything): raw monitor geometry, same as before.
+    let monitor = window
+        .current_monitor()
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| "no current monitor".to_string())?;
+    let pos = monitor.position();
+    let size = monitor.size();
+    Ok((pos.x, pos.y, size.width as i32, size.height as i32))
+}
+
+// Double-clicking the drag-region strip (data-tauri-drag-region) reliably
+// maximizes/restores every time - confirmed by direct testing - while the
+// maximize BUTTON, driven by JS calling Tauri's window.maximize()/
+// unmaximize()/setSize() JS API, only ever worked for one click before the
+// compositor stopped honoring further requests. Both paths ultimately call
+// the same underlying GTK maximize/unmaximize functions, so the likely
+// difference is execution context: the double-click is handled by wry/tao's
+// native GTK signal handler, running synchronously inside GTK's own main
+// loop as a direct response to the input event. Our button's click instead
+// goes through Tauri's async command dispatch (JS -> IPC -> background
+// thread -> marshaled back onto the GTK loop) - a different context that
+// Wayland compositors can treat differently for window-state requests.
+// This command calls the real gtk::Window::maximize()/unmaximize()
+// functions directly within the with_webview callback (which, per the
+// existing get_current_monitor_bounds command above, executes on the GTK
+// main loop) - the closest we can get from the button to replicating how
+// the native double-click gesture actually works.
+#[cfg(target_os = "linux")]
+#[tauri::command]
+fn toggle_maximize_native(app: tauri::AppHandle) -> Result<bool, String> {
+    use gtk::prelude::*;
+    use webkit2gtk::glib::Cast;
+
+    let Some(wv) = app.get_webview("chrome") else {
+        return Err("toggle_maximize_native: chrome webview not found".into());
+    };
+
+    let (tx, rx) = std::sync::mpsc::channel();
+    let posted = wv.with_webview(move |platform_webview| {
+        let widget = platform_webview.inner();
+        let result = (|| -> Option<bool> {
+            let toplevel = widget.toplevel()?;
+            let window = toplevel.downcast::<gtk::Window>().ok()?;
+            let now_maximized = if window.is_maximized() {
+                window.unmaximize();
+                false
+            } else {
+                window.maximize();
+                true
+            };
+            Some(now_maximized)
+        })();
+        let _ = tx.send(result);
+    });
+
+    if posted.is_err() {
+        return Err("toggle_maximize_native: with_webview call failed to post".into());
+    }
+
+    match rx.recv_timeout(std::time::Duration::from_millis(500)) {
+        Ok(Some(now_maximized)) => Ok(now_maximized),
+        Ok(None) => Err("toggle_maximize_native: toplevel lookup or downcast failed".into()),
+        Err(_) => Err("toggle_maximize_native: timed out waiting for GTK main loop".into()),
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+#[tauri::command]
+fn toggle_maximize_native(_app: tauri::AppHandle) -> Result<bool, String> {
+    Err("toggle_maximize_native: not implemented on this platform".into())
+}
+
+// Same root cause as toggle_maximize_native, but for resizing: Tauri's
+// JS-level window.startResizeDragging() goes through an async JS -> IPC ->
+// background-thread -> GTK-main-loop round trip before actually calling
+// GTK's interactive resize. Wayland's xdg_toplevel::resize needs to be
+// initiated while the pointer button is still genuinely held down, using
+// GTK's own live-tracked event serial - by the time that async round trip
+// completes, the connection to the original press event is apparently
+// stale enough that the compositor silently ignores it (confirmed: no
+// error, call resolves fine, window just never visibly resizes).
+//
+// This calls gtk::Window::begin_resize_drag() directly within the
+// with_webview callback (same GTK-main-loop-synchronous context already
+// proven for toggle_maximize_native/get_current_monitor_bounds), querying
+// the CURRENT live pointer position at the moment this runs rather than
+// relying on stale coordinates passed through IPC. Since the real user
+// mouse button is (in the actual drag-to-resize use case) still physically
+// held down when this executes, GTK should be able to correctly associate
+// this call with that still-active press/grab.
+#[cfg(target_os = "linux")]
+#[tauri::command]
+fn start_resize_native(app: tauri::AppHandle, direction: String) -> Result<(), String> {
+    use gtk::prelude::*;
+    use webkit2gtk::glib::Cast;
+
+    let edge = match direction.as_str() {
+        "North" => gtk::gdk::WindowEdge::North,
+        "South" => gtk::gdk::WindowEdge::South,
+        "East" => gtk::gdk::WindowEdge::East,
+        "West" => gtk::gdk::WindowEdge::West,
+        "NorthWest" => gtk::gdk::WindowEdge::NorthWest,
+        "NorthEast" => gtk::gdk::WindowEdge::NorthEast,
+        "SouthWest" => gtk::gdk::WindowEdge::SouthWest,
+        "SouthEast" => gtk::gdk::WindowEdge::SouthEast,
+        other => return Err(format!("start_resize_native: unknown direction '{}'", other)),
+    };
+
+    let Some(wv) = app.get_webview("chrome") else {
+        return Err("start_resize_native: chrome webview not found".into());
+    };
+
+    let (tx, rx) = std::sync::mpsc::channel();
+    let posted = wv.with_webview(move |platform_webview| {
+        let widget = platform_webview.inner();
+        let result = (|| -> Option<()> {
+            let toplevel = widget.toplevel()?;
+            let window = toplevel.downcast::<gtk::Window>().ok()?;
+            let gdk_window = window.window()?;
+            let display = gdk_window.display();
+            let seat = display.default_seat()?;
+            let pointer = seat.pointer()?;
+            let (_screen, root_x, root_y) = pointer.position();
+            // GDK_CURRENT_TIME (0) - we don't have the real originating
+            // event's timestamp here (that's the whole problem this
+            // works around), but GTK/GDK accept this sentinel meaning
+            // "use whatever is current" rather than requiring an exact
+            // matching value.
+            window.begin_resize_drag(edge, 1, root_x, root_y, 0);
+            Some(())
+        })();
+        let _ = tx.send(result.is_some());
+    });
+
+    if posted.is_err() {
+        return Err("start_resize_native: with_webview call failed to post".into());
+    }
+
+    match rx.recv_timeout(std::time::Duration::from_millis(500)) {
+        Ok(true) => Ok(()),
+        Ok(false) => Err("start_resize_native: toplevel/gdk_window/seat/pointer lookup failed".into()),
+        Err(_) => Err("start_resize_native: timed out waiting for GTK main loop".into()),
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+#[tauri::command]
+fn start_resize_native(_app: tauri::AppHandle, _direction: String) -> Result<(), String> {
+    Err("start_resize_native: not implemented on this platform".into())
+}
+
+#[tauri::command]
 fn log_chrome_js_error(message: String) {
     eprintln!("[CHROME_JS ERROR] {}", message);
 }
@@ -2621,7 +2945,20 @@ fn set_gtk_input_shape(_webview: &tauri::Webview, _rects: &[(f64, f64, f64, f64)
 #[tauri::command]
 async fn set_chrome_click_regions(app: tauri::AppHandle, regions: Vec<(f64, f64, f64, f64)>) -> Result<(), String> {
     if let Some(wv) = app.get_webview("chrome") {
-        set_gtk_input_shape(&wv, &regions);
+        // Same QB_NO_RAISE debug escape as elsewhere: this runs every
+        // 200ms from chrome.html's applyChromeClickRegions poll, so a
+        // one-off override anywhere else gets stomped right back to just
+        // the visible bar's own bounds. An attached WebInspector pane
+        // rendered below that strip is otherwise unclickable no matter
+        // how visible it is, since input outside these regions passes
+        // straight through to content. Override with a giant rect
+        // instead of whatever chrome.html computed, for the whole debug
+        // session.
+        if std::env::var("QB_NO_RAISE").is_ok() {
+            set_gtk_input_shape(&wv, &[(0.0, 0.0, 100000.0, 100000.0)]);
+        } else {
+            set_gtk_input_shape(&wv, &regions);
+        }
     }
     Ok(())
 }
@@ -2756,7 +3093,20 @@ async fn close_tab(
     };
 
     if let Some(wv) = app.get_webview(&tab_label(id)) {
-        wv.close().map_err(|e| e.to_string())?;
+        // Only force-destroy the raw widget as a FALLBACK when wv.close()
+        // itself reports failure. When close() succeeds it has already
+        // destroyed the underlying widget internally - calling
+        // force_destroy_gtk_widget() on top of that unconditionally was a
+        // double-free (hence "free(): corrupted unsorted chunks" /
+        // WebProcess not exiting). Only hit the raw-GTK path when we know
+        // Tauri's own cleanup didn't run.
+        match wv.close() {
+            Ok(()) => {}
+            Err(e) => {
+                eprintln!("[QUARK] wv.close() failed for tab {}: {} - forcing raw GTK destroy instead", id, e);
+                force_destroy_gtk_widget(&wv);
+            }
+        }
     }
 
     *state.active.lock().unwrap() = next_id;
@@ -3321,6 +3671,44 @@ fn save_chrome_theme(app: tauri::AppHandle, state: tauri::State<'_, DbState>, va
         );
         chrome_wv.eval(&js).ok();
     }
+    Ok(())
+}
+
+// User-authored CSS that restyles the chrome shadow-DOM (tab bar, nav
+// buttons, url bar, etc) AND every internal app page (home.html,
+// search.html, ai.html, settings.html - anywhere the qbCustomCssInit
+// snippet in that page's <head> defines window.__qbApplyCustomCss).
+// Mirrors save_chrome_theme's shape: settings.html can't reach any of these
+// other webviews' DOM directly since each is its own separate webview, so
+// this pokes all of them via .eval(). Unlike save_chrome_theme this command
+// does NOT persist - settings.html calls save_setting('custom_css', ...)
+// separately for that, so this stays a pure "preview it now" call usable on
+// every keystroke without hitting the DB each time. serde_json::to_string
+// produces a properly quoted/escaped JS string literal, same pattern used
+// for find-bar queries above - required here since arbitrary CSS text can
+// contain quotes, backslashes, newlines, etc. that would otherwise break
+// out of the eval'd JS. Every target is guarded with
+// `if(window.__qbApplyCustomCss)` so evaling into a tab showing an
+// external site (which never defines that function) is a harmless no-op.
+#[tauri::command]
+fn apply_custom_css(app: tauri::AppHandle, state: tauri::State<'_, TabState>, css: String) -> Result<(), String> {
+    let escaped = serde_json::to_string(&css).map_err(|e| e.to_string())?;
+    let js = format!(
+        "if(window.__qbApplyCustomCss) window.__qbApplyCustomCss({});",
+        escaped
+    );
+
+    if let Some(chrome_wv) = app.get_webview("chrome") {
+        chrome_wv.eval(&js).ok();
+    }
+
+    let ids: Vec<u32> = state.tabs.lock().unwrap().iter().map(|t| t.id).collect();
+    for id in ids {
+        if let Some(wv) = app.get_webview(&tab_label(id)) {
+            wv.eval(&js).ok();
+        }
+    }
+
     Ok(())
 }
 
@@ -4633,6 +5021,7 @@ pub fn run() {
             list: Mutex::new(vec![])
         })
         .manage(HistoryTrackingState(AtomicBool::new(true)))
+        .manage(KnownMaximizedBounds(Mutex::new(None)))
         .setup(|app| {
             #[cfg(target_os = "linux")]
             {
@@ -4640,6 +5029,55 @@ pub fn run() {
                 app.manage(PendingPasswordSave(Mutex::new(None)));
                 app.manage(CachedWebContext(Mutex::new(None)));
                 app.manage(LinuxFixedContainer(Mutex::new(None)));
+            }
+            // QB_NO_RAISE debug mode: content webviews' one-time off-screen
+            // override (in create_child_webview / layout_all_tabs) keeps
+            // getting undone shortly after a tab's page actually finishes
+            // its initial paint - something (WebKit/GTK reasserting
+            // Tauri's own tracked geometry for the child, most likely,
+            // matching the "gray-stuck repaint" class of bug already
+            // documented elsewhere in this file) snaps it back to its
+            // normal position. Rather than chase the exact trigger,
+            // just keep reasserting off-screen on a short loop for the
+            // whole debug session so it can never stick around long
+            // enough to cover chrome/an attached inspector.
+            if std::env::var("QB_NO_RAISE").is_ok() {
+                let app_handle = app.handle().clone();
+                tauri::async_runtime::spawn(async move {
+                    loop {
+                        tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+                        let state = app_handle.state::<TabState>();
+                        let ids: Vec<u32> = state.tabs.lock().unwrap().iter().map(|t| t.id).collect();
+                        for id in ids {
+                            if let Some(wv) = app_handle.get_webview(&tab_label(id)) {
+                                if let Some(window) = app_handle.get_window("main") {
+                                    if let (Ok(size), Ok(scale)) = (window.inner_size(), window.scale_factor()) {
+                                        let logical = size.to_logical::<f64>(scale);
+                                        force_gtk_bounds(&wv, -100000, -100000, logical.width as i32, logical.height as i32);
+                                    }
+                                }
+                            }
+                            // The actual bug wasn't repaint/positioning at
+                            // all - it's plain GTK insertion-order
+                            // stacking: a content webview gets added to
+                            // the shared Fixed AFTER chrome, so it lands
+                            // above chrome the moment it finishes mapping,
+                            // and nothing was re-asserting chrome above it
+                            // once that happened (previously, disabling
+                            // raise_gtk_widget/restack_above under this
+                            // same flag actively broke the one thing that
+                            // would have prevented this). Force chrome
+                            // back above every tab, every tick, so it can
+                            // never lose that fight for more than ~150ms.
+                            if let Some(chrome_wv) = app_handle.get_webview("chrome") {
+                                restack_above(&app_handle, &chrome_wv, &tab_label(id));
+                            }
+                        }
+                        if let Some(chrome_wv) = app_handle.get_webview("chrome") {
+                            raise_gtk_widget(&chrome_wv);
+                        }
+                    }
+                });
             }
             if cfg!(debug_assertions) {
                 app.handle().plugin(
@@ -4658,10 +5096,25 @@ pub fn run() {
             // Loaded separately (rather than inline in the builder chain)
             // so a missing/bad icon file just logs a warning and skips the
             // icon instead of panicking the whole app at startup.
+            // NOTE: deliberately no .inner_size() here. maximize/restore
+            // is now driven entirely by native gtk::Window::maximize()/
+            // unmaximize() calls (see toggle_maximize_native) rather than
+            // by setSize()/setPosition(), so there's no need to give GTK
+            // an explicit "restore to" size hint the way an earlier
+            // (reverted) attempt did - native unmaximize() figures out a
+            // sensible size on its own.
+            //
+            // min_inner_size removed (diagnostic step): after adding it,
+            // the window would grow via the resize handles but never
+            // shrink at all, not even partially - suspicious of a
+            // units/scale-factor mismatch making the effective minimum
+            // much larger than the literal 400x300 passed here, possibly
+            // already at or above the window's current size. Removing it
+            // to confirm that's the cause before reintroducing a correct
+            // minimum (or an equivalent enforced a different way).
             let mut window_builder = tauri::WindowBuilder::new(app, "main")
                 .window_classname("quark")
                 .title("Quark")
-                .inner_size(1366.0, 768.0)
                 .maximized(true)
                 .decorations(false);
             match tauri::image::Image::from_bytes(include_bytes!("../icons/icon.png")) {
@@ -4669,6 +5122,12 @@ pub fn run() {
                 Err(e) => eprintln!("[icon] failed to load icons/icon.png: {} - using default icon", e),
             }
             let _window = window_builder.build()?;
+            if let Ok(sz) = _window.inner_size() {
+                eprintln!(">>> QUARK_DEBUG: inner_size immediately after build() = {}x{}", sz.width, sz.height);
+            }
+            if let Ok(m) = _window.is_maximized() {
+                eprintln!(">>> QUARK_DEBUG: is_maximized immediately after build() = {}", m);
+            }
 
             let app_handle = app.handle().clone();
 
@@ -4677,10 +5136,21 @@ tauri::async_runtime::spawn(async move {
         // Poll until inner_size stabilizes (maximize finished) instead of
         // trusting a fixed delay, which can race the WM on X11/Wayland.
         let mut last = win.inner_size().unwrap_or_default();
-        for _ in 0..40 { // up to ~2s
+        eprintln!(">>> QUARK_DEBUG: poll loop start, initial size = {}x{}", last.width, last.height);
+        for i in 0..40 { // up to ~2s
             tokio::time::sleep(tokio::time::Duration::from_millis(50)).await;
             let cur = win.inner_size().unwrap_or_default();
+            let is_max = win.is_maximized().unwrap_or(false);
+            eprintln!(">>> QUARK_DEBUG: poll[{}] size = {}x{} is_maximized = {}", i, cur.width, cur.height, is_max);
             if cur == last && cur.width > 0 && cur.height > 0 {
+                eprintln!(">>> QUARK_DEBUG: poll loop stabilized at {}x{} after {} iterations", cur.width, cur.height, i);
+                if is_max {
+                    if let Ok(pos) = win.inner_position() {
+                        let known = app_handle.state::<KnownMaximizedBounds>();
+                        *known.0.lock().unwrap() = Some((pos.x, pos.y, cur.width as i32, cur.height as i32));
+                        eprintln!(">>> QUARK_DEBUG: captured known-good maximized bounds = ({}, {}, {}, {})", pos.x, pos.y, cur.width, cur.height);
+                    }
+                }
                 break;
             }
             last = cur;
@@ -4709,7 +5179,7 @@ tauri::async_runtime::spawn(async move {
             nudged.height = nudged.height.saturating_sub(1);
             resize_all_tabs(&app_handle, &state, nudged);
             resize_chrome_webview(&app_handle, nudged);
-            tokio::time::sleep(tokio::time::Duration::from_millis(30)).await;
+            tokio::time::sleep(tokio::time::Duration::from_millis(100)).await;
             resize_all_tabs(&app_handle, &state, size);
             resize_chrome_webview(&app_handle, size);
         }
@@ -4745,6 +5215,9 @@ Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             log_chrome_js_error,
+            get_current_monitor_bounds,
+            toggle_maximize_native,
+            start_resize_native,
             dispatch_shortcut,
             notify_fullscreen,
             find_query,
@@ -4794,6 +5267,7 @@ Ok(())
             save_setting,
             get_setting,
             save_chrome_theme,
+            apply_custom_css,
             set_site_permission,
             get_site_permission,
             list_site_permissions,

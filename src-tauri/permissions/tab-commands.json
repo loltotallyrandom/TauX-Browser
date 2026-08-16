@@ -85,7 +85,14 @@
           "report_find_status",
           "notify_fullscreen",
           "toggle_tab_mute",
-          "report_audio_playing"
+          "report_audio_playing",
+          "save_chrome_theme",
+          "get_current_monitor_bounds",
+          "install_native_titlebar",
+          "get_known_maximized_bounds",
+          "toggle_maximize_native",
+          "start_resize_native",
+          "apply_custom_css"
         ]
       }
     }
