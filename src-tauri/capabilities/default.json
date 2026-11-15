@@ -1,22 +1,17 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "enables the default permissions",
+  "description": "Quark's own UI pages: every command, no remote URLs",
   "windows": [
     "main",
+    "win-*",
     "tab-*",
     "chrome-ui",
+    "chrome-*",
     "permission-prompt",
-    "save-password-prompt"
+    "save-password-prompt",
+    "system-monitor"
   ],
-  "remote": {
-    "urls": [
-      "http://*",
-      "https://*",
-      "file://*",
-      "quark-archive://*"
-    ]
-  },
   "permissions": [
     "core:default",
     "allow-tab-commands",

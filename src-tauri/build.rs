@@ -1,3 +1,4 @@
 fn main() {
-  tauri_build::build()
+    println!("cargo:rustc-check-cfg=cfg(webkit)");
+    tauri_build::build()
 }

@@ -1,0 +1,1182 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>System Usage Monitor</title>
+    <style>
+        :root {
+            --mono-font: "Courier New", "Courier", "Liberation Mono", "DejaVu Sans Mono", "Consolas", monospace;
+        }
+        * { 
+            box-sizing: border-box; 
+            font-family: var(--mono-font) !important;
+        }
+        html, body {
+            margin: 0;
+            padding: 0;
+            height: 100%;
+            background-color: #1c1c1c;
+            color: #c8c8c8;
+            font-family: var(--mono-font) !important;
+            overflow: hidden; /* only the rows list scrolls, not the whole window */
+        }
+        body {
+            display: flex;
+            flex-direction: column;
+        }
+        .sm-title {
+            font-family: var(--mono-font) !important;
+            font-size: 13px;
+            color: #999999;
+            letter-spacing: 1px;
+            text-transform: uppercase;
+            padding: 14px 16px 10px 16px;
+            border-bottom: 1px solid #333333;
+            flex: 0 0 auto;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+        }
+        .sm-exclude-self {
+            display: flex;
+            align-items: center;
+            gap: 7px;
+            font-size: 10px;
+            letter-spacing: 0.3px;
+            text-transform: none;
+            color: #888888;
+            white-space: nowrap;
+            cursor: pointer;
+            padding: 4px 8px;
+            border-radius: 3px;
+            background: #141414;
+            transition: color 0.15s ease, background-color 0.15s ease;
+        }
+        .sm-exclude-self:hover {
+            color: #aaaaaa;
+        }
+        .sm-exclude-self.is-active {
+            background: #242424;
+            color: #d4d4d4;
+        }
+        .sm-exclude-self input[type="checkbox"] {
+            position: absolute;
+            opacity: 0;
+            width: 0;
+            height: 0;
+            pointer-events: none;
+        }
+        .sm-toggle-track {
+            position: relative;
+            flex: 0 0 auto;
+            width: 22px;
+            height: 12px;
+            border: 1px solid #444444;
+            border-radius: 6px;
+            background: #1c1c1c;
+            transition: border-color 0.15s ease, background-color 0.15s ease;
+        }
+        .sm-toggle-thumb {
+            position: absolute;
+            top: 1px;
+            left: 1px;
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: #666666;
+            transition: transform 0.15s ease, background-color 0.15s ease;
+        }
+        .sm-exclude-self.is-active .sm-toggle-track {
+            border-color: #999999;
+            background: #2e2e2e;
+        }
+        .sm-exclude-self.is-active .sm-toggle-thumb {
+            transform: translateX(10px);
+            background: #d4d4d4;
+        }
+        .sm-exclude-self input[type="checkbox"]:focus-visible ~ .sm-toggle-track {
+            outline: 1px solid #777777;
+            outline-offset: 1px;
+        }
+        #system-monitor-scroll {
+            flex: 1 1 auto;
+            min-height: 0; /* required for a flex child to actually scroll */
+            overflow-y: scroll; /* always reserve the scrollbar's space so
+                                    canvases don't get a layout shift later
+                                    when a row (e.g. GPU) is added */
+            padding: 14px 16px 16px 16px;
+        }
+        #system-monitor-scroll::-webkit-scrollbar { width: 8px; }
+        #system-monitor-scroll::-webkit-scrollbar-track { background: #1c1c1c; }
+        #system-monitor-scroll::-webkit-scrollbar-thumb {
+            background: #444444;
+            border-radius: 0;
+        }
+        #system-monitor-scroll::-webkit-scrollbar-thumb:hover { background: #555555; }
+        #system-monitor-rows {
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+        }
+        .sm-row { display: flex; flex-direction: column; }
+        .sm-label {
+            display: flex;
+            justify-content: space-between;
+            font-size: 11px;
+            color: #888888;
+            margin-bottom: 6px;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+        .sm-value {
+            color: #bbbbbb;
+        }
+        .sm-graph {
+            width: 100%;
+            height: 190px;
+            display: block;
+            background: #141414;
+            border: 1px solid #3a3a3a;
+            border-radius: 0;
+        }
+        .sm-sessionbar { overflow-x: auto; }
+        .sm-sessionbar::-webkit-scrollbar { height: 0; }
+        .sm-sessionbar .sm-nav-btn { flex: 1 0 auto; padding-left: 14px; padding-right: 14px; white-space: nowrap; }
+        #system-monitor-session-rows { display: flex; flex-direction: column; gap: 20px; }
+        .sm-session-block { display: flex; flex-direction: column; gap: 20px; }
+        .sm-gpu-unavailable {
+            font-size: 10px;
+            color: #5a5a5a;
+            margin-top: -8px;
+        }
+        .sm-loading {
+            font-size: 11px;
+            color: #666666;
+        }
+        .sm-nav {
+            flex: 0 0 auto;
+            display: flex;
+            border-bottom: 1px solid #333333;
+        }
+        .sm-nav-btn {
+            flex: 1 1 0;
+            background: none;
+            border: none;
+            border-bottom: 2px solid transparent;
+            color: #777777;
+            font-size: 11px;
+            letter-spacing: 0.5px;
+            text-transform: uppercase;
+            padding: 9px 0 8px 0;
+            cursor: pointer;
+            transition: color 0.15s ease, border-color 0.15s ease;
+        }
+        .sm-nav-btn:hover { color: #aaaaaa; }
+        .sm-nav-btn.is-active { color: #d4d4d4; border-bottom-color: #999999; }
+        .sm-nav-btn:focus-visible { outline: 1px solid #777777; outline-offset: -3px; }
+        .sm-view-hidden { display: none !important; }
+        .sm-tab-table {
+            background: #141414;
+            border: 1px solid #3a3a3a;
+        }
+        .sm-tab-head, .sm-tab-row {
+            display: grid;
+            /* ID, PID, Tab, CPU, RAM, Swap, Disk, End */
+            grid-template-columns: 30px 56px minmax(0, 1fr) 52px 66px 66px 76px 46px;
+            gap: 8px;
+            padding: 6px 10px;
+            font-size: 11px;
+        }
+        .sm-tab-head {
+            font-size: 10px;
+            color: #666666;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            border-bottom: 1px solid #333333;
+        }
+        .sm-tab-row {
+            color: #bbbbbb;
+            border-bottom: 1px solid #222222;
+        }
+        .sm-tab-row:last-child { border-bottom: none; }
+        .sm-tab-row.is-active { background: #1f1f1f; color: #e0e0e0; }
+        .sm-tab-row.is-idle { color: #666666; }
+        .sm-tab-row.is-other { color: #888888; border-top: 1px solid #333333; }
+        .sm-tab-row.is-session { background: #202020; color: #d4d4d4; border-top: 1px solid #333333; border-bottom: 1px solid #2a2a2a; }
+        .sm-tab-row.is-session .sm-tab-icon { display: none; }
+        .sm-tab-row.is-session .sm-tab-text { text-transform: uppercase; letter-spacing: 0.5px; }
+        .sm-tab-head + .sm-tab-row.is-session { border-top: none; }
+        .sm-tab-row.is-renderer { background: #1b1b1b; color: #c4c4c4; border-top: 1px solid #2c2c2c; }
+        .sm-tab-row.is-renderer .sm-tab-icon { display: none; }
+        .sm-tab-row.is-renderer .sm-tab-text { letter-spacing: 0.3px; }
+        .sm-tab-row.is-member .sm-tab-name { padding-left: 14px; }
+        .sm-tab-row.is-member .sm-tab-num { color: #666666; }
+        .sm-tab-row.is-member .sm-tab-end { opacity: 0.8; }
+        .sm-title-right { display: flex; align-items: center; gap: 8px; }
+        .sm-tab-row.is-renderer { cursor: pointer; user-select: none; }
+        .sm-tab-row.is-renderer:hover { background: #202020; }
+        .sm-tab-row.is-sub { color: #6a6a6a; padding-top: 3px; padding-bottom: 3px; font-size: 10.5px; }
+        .sm-tab-row.is-sub .sm-tab-icon { display: none; }
+        .sm-tab-row.is-sub .sm-tab-name { padding-left: 14px; }
+        .sm-tab-name {
+            display: flex;
+            align-items: center;
+            gap: 7px;
+            min-width: 0;
+        }
+        .sm-tab-text {
+            min-width: 0;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+        .sm-tab-icon {
+            flex: 0 0 auto;
+            width: 14px;
+            height: 14px;
+            border-radius: 2px;
+        }
+        .sm-tab-row.is-idle .sm-tab-icon { opacity: 0.45; }
+        .sm-tab-id { color: #666666; white-space: nowrap; }
+        .sm-tab-badge {
+            flex: 0 0 auto;
+            font-size: 8.5px;
+            letter-spacing: 0.5px;
+            text-transform: uppercase;
+            padding: 0 4px;
+            border: 1px solid #444444;
+            border-radius: 2px;
+            color: #888888;
+            line-height: 13px;
+        }
+        .sm-tab-badge.is-frozen { color: #8a8a8a; border-color: #4a4a4a; }
+        .sm-tab-badge.is-suspended { color: #8a8a8a; border-color: #4a4a4a; }
+        .sm-tab-badge.is-soft { color: #b8a96f; border-color: #6b6238; }
+        .sm-sort { cursor: pointer; user-select: none; }
+        .sm-sort:hover { color: #aaaaaa; }
+        .sm-sort.is-sorted { color: #cccccc; }
+        .sm-tab-row.is-active .sm-tab-id { color: #999999; }
+        .sm-tab-end {
+            width: 100%;
+            background: none;
+            border: 1px solid #444444;
+            color: #888888;
+            font-size: 10px;
+            padding: 1px 0;
+            cursor: pointer;
+            text-align: center;
+            transition: color 0.15s ease, border-color 0.15s ease;
+        }
+        .sm-tab-end:hover { color: #dddddd; border-color: #777777; }
+        .sm-tab-end.is-confirm { color: #e0a0a0; border-color: #a05050; }
+        .sm-tab-end:disabled { opacity: 0.5; cursor: default; }
+        .sm-tab-num { text-align: right; white-space: nowrap; }
+        .sm-tab-row.is-ctx-target { outline: 1px solid #555555; outline-offset: -1px; }
+        #sm-note {
+            position: fixed;
+            left: 16px;
+            right: 16px;
+            bottom: 10px;
+            display: none;
+            padding: 6px 10px;
+            font-size: 11px;
+            color: #e0c0c0;
+            background: #242424;
+            border: 1px solid #5a3a3a;
+        }
+        .sm-tab-empty { padding: 8px 10px; font-size: 11px; color: #666666; }
+        #system-monitor-summary {
+            flex: 0 0 auto;
+            display: flex;
+            gap: 24px;
+            padding: 10px 16px;
+            border-bottom: 1px solid #333333;
+            font-size: 11px;
+        }
+        .sm-summary-item {
+            color: #888888;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+        .sm-summary-item span {
+            color: #bbbbbb;
+        }
+    </style>
+</head>
+<body>
+    <div class="sm-title">
+        <span>Browser Usage</span>
+        <div class="sm-title-right">
+            <label class="sm-exclude-self is-active" id="sm-group-label" title="Processes tab: group tabs under the renderer process they run in. Tabs sharing a renderer sit under one expandable header.">
+                <input type="checkbox" id="sm-group-checkbox" checked>
+                <span class="sm-toggle-track"><span class="sm-toggle-thumb"></span></span>
+                <span>Group by renderer</span>
+            </label>
+            <label class="sm-exclude-self" id="sm-exclude-self-label" title="Don't count this monitor window's own CPU/RAM/disk usage in the readings below">
+                <input type="checkbox" id="sm-exclude-self-checkbox">
+                <span class="sm-toggle-track"><span class="sm-toggle-thumb"></span></span>
+                <span>Exclude monitor</span>
+            </label>
+        </div>
+    </div>
+    <div class="sm-nav sm-sessionbar sm-view-hidden" id="sm-sessionbar"></div>
+    <div class="sm-nav">
+        <button type="button" class="sm-nav-btn is-active" id="sm-nav-usage">Usage</button>
+        <button type="button" class="sm-nav-btn" id="sm-nav-processes">Processes</button>
+    </div>
+    <div id="system-monitor-summary">
+        <div class="sm-summary-item">CPU <span id="sm-summary-cpu-value">--</span></div>
+        <div class="sm-summary-item" title="PSS: shared memory is split between processes, not counted once per process">RAM <span id="sm-summary-ram-value">--</span></div>
+        <div class="sm-summary-item">Disk <span id="sm-summary-disk-value">--</span></div>
+        <div class="sm-summary-item" title="Open browser windows, each shown as its own session">Sessions <span id="sm-summary-sessions-value">--</span></div>
+    </div>
+    <div id="system-monitor-scroll">
+        <div id="system-monitor-rows"><div class="sm-loading">Loading...</div></div>
+        <div id="system-monitor-session-rows" class="sm-view-hidden"></div>
+        <div id="system-monitor-tabs" class="sm-view-hidden"></div>
+    </div>
+
+    <div id="sm-note"></div>
+
+    <script>
+        const POLL_INTERVAL_SEC = 3;
+        const GRAPH_CAPACITY = 60; // ~90s of history at a 1.5s poll interval
+        const CHART_PAD = { top: 12, right: 6, bottom: 16, left: 32 };
+        const metrics = {}; // id -> { history, color, canvas, ctx, valueEl }
+        let initialized = false;
+        let gpuUnavailableShown = false;
+        let excludeSelf = false;
+        const excludeSelfCheckbox = document.getElementById('sm-exclude-self-checkbox');
+        const excludeSelfLabel = document.getElementById('sm-exclude-self-label');
+        const EXCLUDE_SELF_SETTING_KEY = 'sysmon_exclude_self';
+
+        const navUsage = document.getElementById('sm-nav-usage');
+        const navProcesses = document.getElementById('sm-nav-processes');
+        const viewUsage = document.getElementById('system-monitor-rows');
+        const viewProcesses = document.getElementById('system-monitor-tabs');
+
+        const viewSessionUsage = document.getElementById('system-monitor-session-rows');
+        const sessionBar = document.getElementById('sm-sessionbar');
+        let smCurrentView = 'usage';
+        let smScope = 'all'; // 'all', or the window number of the selected session
+
+        function showView(name) {
+            smCurrentView = name;
+            smApplyScope();
+            document.getElementById('system-monitor-scroll').scrollTop = 0;
+        }
+        navUsage.addEventListener('click', () => showView('usage'));
+        navProcesses.addEventListener('click', () => showView('processes'));
+
+        function setExcludeSelfUI(value) {
+            excludeSelf = value;
+            excludeSelfCheckbox.checked = value;
+            excludeSelfLabel.classList.toggle('is-active', value);
+        }
+
+        async function loadExcludeSelfSetting() {
+            let saved = null;
+            try {
+                saved = await window.__TAURI__.core.invoke('get_setting', { key: EXCLUDE_SELF_SETTING_KEY });
+            } catch (err) {
+                saved = null;
+            }
+            setExcludeSelfUI(saved === 'true');
+        }
+
+        excludeSelfCheckbox.addEventListener('change', () => {
+            setExcludeSelfUI(excludeSelfCheckbox.checked);
+            window.__TAURI__.core
+                .invoke('save_setting', { key: EXCLUDE_SELF_SETTING_KEY, value: String(excludeSelf) })
+                .catch((err) => console.error('Failed to save exclude-self setting:', err));
+        });
+
+        function smFormatKbps(kbps) {
+            if (kbps >= 1024) return (kbps / 1024).toFixed(1) + ' MB/s';
+            return Math.round(kbps) + ' KB/s';
+        }
+
+        // Compact rate for the per-tab disk column: 0, 840K, 1.2M
+        function smShortRate(kbps) {
+            if (!kbps || kbps < 0.5) return '0';
+            if (kbps >= 1024) return (kbps / 1024).toFixed(kbps >= 10240 ? 0 : 1) + 'M';
+            return Math.round(kbps) + 'K';
+        }
+        function smSetDisk(el, read, write) {
+            el.textContent = '\u2193' + smShortRate(read) + ' \u2191' + smShortRate(write);
+            el.title = 'Disk read ' + smFormatKbps(read || 0) + ', write ' + smFormatKbps(write || 0);
+        }
+
+        let smNoteTimer = null;
+        window.__smNote = function (msg) {
+            const el = document.getElementById('sm-note');
+            el.textContent = String(msg);
+            el.style.display = 'block';
+            clearTimeout(smNoteTimer);
+            smNoteTimer = setTimeout(() => { el.style.display = 'none'; }, 5000);
+        };
+
+        function resizeCanvas(metric) {
+            const dpr = window.devicePixelRatio || 1;
+            const rect = metric.canvas.getBoundingClientRect();
+            metric.canvas.width = Math.max(1, Math.round(rect.width * dpr));
+            metric.canvas.height = Math.max(1, Math.round(rect.height * dpr));
+            metric.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            drawGraph(metric);
+        }
+
+        const canvasToMetricId = new WeakMap();
+        const canvasResizeObserver = new ResizeObserver((entries) => {
+            for (const entry of entries) {
+                const id = canvasToMetricId.get(entry.target);
+                if (id && metrics[id]) resizeCanvas(metrics[id]);
+            }
+        });
+
+        function drawGraph(metric) {
+            const { ctx, canvas, history, color } = metric;
+            const rect = canvas.getBoundingClientRect();
+            const w = rect.width, h = rect.height;
+            ctx.clearRect(0, 0, w, h);
+
+            const chartX = CHART_PAD.left;
+            const chartY = CHART_PAD.top;
+            const chartW = Math.max(1, w - CHART_PAD.left - CHART_PAD.right);
+            const chartH = Math.max(1, h - CHART_PAD.top - CHART_PAD.bottom);
+
+            ctx.font = '9px "Courier New", "Liberation Mono", "DejaVu Sans Mono", monospace';
+            ctx.textBaseline = 'middle';
+
+            // Horizontal gridlines + y-axis (% usage) labels
+            const yTicks = [0, 25, 50, 75, 100];
+            yTicks.forEach((pct) => {
+                const y = chartY + (1 - pct / 100) * chartH;
+                ctx.strokeStyle = pct === 0 ? 'rgba(255,255,255,0.16)' : 'rgba(255,255,255,0.08)';
+                ctx.lineWidth = 1;
+                ctx.beginPath();
+                ctx.moveTo(chartX, y + 0.5);
+                ctx.lineTo(chartX + chartW, y + 0.5);
+                ctx.stroke();
+
+                ctx.fillStyle = '#666666';
+                ctx.textAlign = 'right';
+                ctx.fillText(pct + '%', chartX - 5, y);
+            });
+
+            // Vertical gridlines + x-axis (time) labels
+            const totalSec = GRAPH_CAPACITY * POLL_INTERVAL_SEC;
+            const xFractions = [0, 1 / 3, 2 / 3, 1];
+            xFractions.forEach((frac) => {
+                const x = chartX + frac * chartW;
+                ctx.strokeStyle = 'rgba(255,255,255,0.08)';
+                ctx.lineWidth = 1;
+                ctx.beginPath();
+                ctx.moveTo(x + 0.5, chartY);
+                ctx.lineTo(x + 0.5, chartY + chartH);
+                ctx.stroke();
+
+                const secAgo = Math.round(totalSec * (1 - frac));
+                const label = secAgo === 0 ? 'now' : '-' + secAgo + 's';
+                ctx.fillStyle = '#666666';
+                ctx.textAlign = frac === 0 ? 'left' : frac === 1 ? 'right' : 'center';
+                ctx.fillText(label, x, chartY + chartH + 9);
+            });
+
+            // Data line, mapped into the chart area. Flat, low-opacity fill
+            // (no gradient) to keep this looking plain rather than glossy.
+            const pts = [];
+            history.forEach((v, i) => {
+                if (v === null || v === undefined) return;
+                const x = chartX + (i / (GRAPH_CAPACITY - 1)) * chartW;
+                const y = chartY + (1 - Math.max(0, Math.min(100, v)) / 100) * chartH;
+                pts.push([x, y]);
+            });
+            if (pts.length < 2) return;
+
+            ctx.beginPath();
+            ctx.moveTo(pts[0][0], chartY + chartH);
+            pts.forEach(([x, y]) => ctx.lineTo(x, y));
+            ctx.lineTo(pts[pts.length - 1][0], chartY + chartH);
+            ctx.closePath();
+            ctx.fillStyle = color + '22';
+            ctx.fill();
+
+            ctx.beginPath();
+            pts.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
+            ctx.strokeStyle = color;
+            ctx.lineWidth = 1.25;
+            ctx.lineJoin = 'miter';
+            ctx.stroke();
+        }
+
+        function initMetric(id, label, color, hint, opts) {
+            const rowsEl = (opts && opts.container) || document.getElementById('system-monitor-rows');
+            const row = document.createElement('div');
+            row.className = 'sm-row';
+            row.innerHTML = `
+                <div class="sm-label"><span class="sm-label-text">${label}</span><span class="sm-value">--</span></div>
+                <canvas class="sm-graph"></canvas>
+            `;
+            if (hint) row.querySelector('.sm-label-text').title = hint;
+            rowsEl.appendChild(row);
+            const canvas = row.querySelector('canvas');
+            metrics[id] = {
+                history: new Array(GRAPH_CAPACITY).fill(null),
+                color,
+                canvas,
+                ctx: canvas.getContext('2d'),
+                valueEl: row.querySelector('.sm-value'),
+            };
+            resizeCanvas(metrics[id]);
+            canvasToMetricId.set(canvas, id);
+            canvasResizeObserver.observe(canvas);
+        }
+
+        // ---- Sessions: one per browser window (main window + torn-off windows) ----
+        const smSessionBlocks = new Map(); // win -> { el }  (that session's usage graphs)
+        const smSessionRows = new Map();   // win -> process-table header row entry
+        const smSessionBtns = new Map();   // win -> button in the session bar
+        let smSessionsList = [];
+        let smLastStats = null;
+        const smAllBtn = document.createElement('button');
+        smAllBtn.type = 'button';
+        smAllBtn.className = 'sm-nav-btn is-active';
+        smAllBtn.textContent = 'All';
+        smAllBtn.addEventListener('click', () => smSetScope('all'));
+        sessionBar.appendChild(smAllBtn);
+
+        // Groups the tab list by window and totals each group. Numbering follows window
+        // order (main window = Session 1), so closing a window renumbers the rest.
+        function smBuildSessions(tabs) {
+            const byWin = new Map();
+            tabs.forEach((t) => {
+                const w = typeof t.win === 'number' ? t.win : 0;
+                let s = byWin.get(w);
+                if (!s) { s = { win: w, tabs: [], pids: new Set(), cpu: 0, mem: 0, swap: 0, diskR: 0, diskW: 0 }; byWin.set(w, s); }
+                s.tabs.push(t);
+                // Tabs sharing one renderer report the same process, so count it once per session.
+                const dup = t.pid !== null && t.pid !== undefined && s.pids.has(t.pid);
+                if (t.pid !== null && t.pid !== undefined) s.pids.add(t.pid);
+                if (!t.suspended && !dup) {
+                    s.cpu += t.cpu_percent || 0;
+                    s.mem += t.mem_mb || 0;
+                    s.swap += t.swap_mb || 0;
+                    s.diskR += t.disk_read_kbps || 0;
+                    s.diskW += t.disk_write_kbps || 0;
+                }
+            });
+            const list = Array.from(byWin.values()).sort((a, b) => a.win - b.win);
+            list.forEach((s, i) => { s.label = 'Session ' + (i + 1); });
+            return list;
+        }
+
+        function smTabCountText(n) { return n + (n === 1 ? ' tab' : ' tabs'); }
+
+        // Shows the right combination of: session bar selection, Usage/Processes, and which
+        // set of usage graphs (all-browser vs the selected session's).
+        function smApplyScope() {
+            const usage = smCurrentView === 'usage';
+            const all = smScope === 'all';
+            viewUsage.classList.toggle('sm-view-hidden', !usage || !all);
+            viewSessionUsage.classList.toggle('sm-view-hidden', !usage || all);
+            viewProcesses.classList.toggle('sm-view-hidden', usage);
+            navUsage.classList.toggle('is-active', usage);
+            navProcesses.classList.toggle('is-active', !usage);
+            for (const [win, blk] of smSessionBlocks) blk.el.classList.toggle('sm-view-hidden', win !== smScope);
+            smAllBtn.classList.toggle('is-active', all);
+            for (const [win, btn] of smSessionBtns) btn.classList.toggle('is-active', win === smScope);
+        }
+
+        function smSetScope(scope) {
+            smScope = scope;
+            smApplyScope();
+            document.getElementById('system-monitor-scroll').scrollTop = 0;
+            if (smLastTabs) renderTabTable(smLastTabs, smLastOther.cpu, smLastOther.mem, smLastOther.breakdown, smLastOther.diskR, smLastOther.diskW, smLastOther.swap);
+            if (smLastStats) smRenderSummary(smLastStats);
+        }
+
+        // Keeps the session bar in step with the open windows. It only appears with two or
+        // more windows; a selected session that has gone away falls back to "All".
+        function smSyncSessionBar(sessions) {
+            smSessionsList = sessions;
+            const multi = sessions.length >= 2;
+            if (!multi || !sessions.some((s) => s.win === smScope)) smScope = 'all';
+            sessionBar.classList.toggle('sm-view-hidden', !multi);
+
+            const live = new Set(sessions.map((s) => s.win));
+            for (const [win, btn] of smSessionBtns) {
+                if (!live.has(win)) { btn.remove(); smSessionBtns.delete(win); }
+            }
+            let prev = smAllBtn;
+            sessions.forEach((s) => {
+                let btn = smSessionBtns.get(s.win);
+                if (!btn) {
+                    btn = document.createElement('button');
+                    btn.type = 'button';
+                    btn.className = 'sm-nav-btn';
+                    btn.addEventListener('click', () => smSetScope(s.win));
+                    smSessionBtns.set(s.win, btn);
+                }
+                btn.textContent = s.label;
+                btn.title = smTabCountText(s.tabs.length);
+                if (prev.nextSibling !== btn) sessionBar.insertBefore(btn, prev.nextSibling);
+                prev = btn;
+            });
+            smApplyScope();
+        }
+
+        function smResetSessionUsage() {
+            for (const win of smSessionBlocks.keys()) {
+                ['cpu', 'ram', 'disk'].forEach((k) => delete metrics['s' + win + '-' + k]);
+            }
+            smSessionBlocks.clear();
+            viewSessionUsage.replaceChildren();
+        }
+
+        // Per-session CPU, RAM and disk graphs. History is recorded for every session all the
+        // time (even while another one is selected), so switching tabs never starts from empty.
+        function smUpdateSessionUsage(sessions, memTotalMb) {
+            const live = new Set(sessions.map((s) => s.win));
+            for (const [win, blk] of smSessionBlocks) {
+                if (live.has(win)) continue;
+                ['cpu', 'ram', 'disk'].forEach((k) => {
+                    const m = metrics['s' + win + '-' + k];
+                    if (m) canvasResizeObserver.unobserve(m.canvas);
+                    delete metrics['s' + win + '-' + k];
+                });
+                blk.el.remove();
+                smSessionBlocks.delete(win);
+            }
+
+            sessions.forEach((s) => {
+                let blk = smSessionBlocks.get(s.win);
+                if (!blk) {
+                    const el = document.createElement('div');
+                    el.className = 'sm-session-block' + (s.win === smScope ? '' : ' sm-view-hidden');
+                    viewSessionUsage.appendChild(el);
+                    initMetric('s' + s.win + '-cpu', 'CPU (this session)', '#d4d4d4', "CPU used by this window's tab processes, as a share of the whole machine", { container: el });
+                    initMetric('s' + s.win + '-ram', 'RAM (this session, PSS)', '#a3a3a3', "RAM used by this window's tab processes, as a share of system RAM", { container: el });
+                    initMetric('s' + s.win + '-disk', 'Disk I/O (this session)', '#737373', "Storage reads and writes by this window's tab processes", { container: el });
+                    blk = { el };
+                    smSessionBlocks.set(s.win, blk);
+                }
+                const ramPct = memTotalMb ? (s.mem / memTotalMb) * 100 : 0;
+                const diskPct = Math.min(100, ((s.diskR + s.diskW) / (20 * 1024)) * 100);
+                pushSample('s' + s.win + '-cpu', Math.min(100, s.cpu), smFormatCpu(s.cpu));
+                pushSample('s' + s.win + '-ram', Math.min(100, ramPct), s.mem + ' MB');
+                pushSample('s' + s.win + '-disk', diskPct, '\u2193 ' + smFormatKbps(s.diskR) + '  \u2191 ' + smFormatKbps(s.diskW));
+            });
+        }
+
+        // Top summary line: whole browser, or the selected session's tabs.
+        function smRenderSummary(stats) {
+            smLastStats = stats;
+            const s = smScope === 'all' ? null : smSessionsList.find((x) => x.win === smScope);
+            const cpu = s ? s.cpu : stats.cpu_percent;
+            const ramPct = s
+                ? (stats.mem_total_mb ? (s.mem / stats.mem_total_mb) * 100 : 0)
+                : (stats.mem_total_mb ? (stats.mem_used_mb / stats.mem_total_mb) * 100 : 0);
+            const r = s ? s.diskR : stats.disk_read_kbps;
+            const w = s ? s.diskW : stats.disk_write_kbps;
+            document.getElementById('sm-summary-cpu-value').textContent = Math.round(Math.max(0, Math.min(100, cpu))) + '%';
+            document.getElementById('sm-summary-ram-value').textContent = Math.round(Math.max(0, Math.min(100, ramPct))) + '%';
+            document.getElementById('sm-summary-disk-value').textContent = '\u2193' + smShortRate(r) + ' \u2191' + smShortRate(w);
+            document.getElementById('sm-summary-sessions-value').textContent = String(smSessionsList.length);
+        }
+
+        function pushSample(id, pct, valueText) {
+            const m = metrics[id];
+            if (!m) return;
+            m.history.shift();
+            m.history.push(pct === null || pct === undefined ? null : pct);
+            m.valueEl.textContent = valueText;
+            drawGraph(m);
+        }
+
+        function smFormatCpu(pct) {
+            return (pct < 10 ? pct.toFixed(1) : String(Math.round(pct))) + '%';
+        }
+
+        function smFormatSwap(mb) {
+            return mb ? mb + ' MB' : '0';
+        }
+
+        // Same icon source and fallback idea the bookmarks/history sidebars use.
+        const SM_GENERIC_ICON = "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23666666' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z'></path><polyline points='14 2 14 8 20 8'></polyline></svg>";
+        const SM_HELPER_ICON = "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23666666' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><rect x='4' y='4' width='16' height='16' rx='2'></rect><rect x='9' y='9' width='6' height='6'></rect></svg>";
+
+        function smFaviconFor(url) {
+            if (!/^https?:\/\//i.test(url || '')) return { key: 'local', src: SM_GENERIC_ICON };
+            try {
+                const host = new URL(url).hostname.replace(/^www\./, '');
+                if (!host) return { key: 'local', src: SM_GENERIC_ICON };
+                return { key: host, src: 'https://www.google.com/s2/favicons?sz=32&domain=' + encodeURIComponent(host) };
+            } catch (e) {
+                return { key: 'local', src: SM_GENERIC_ICON };
+            }
+        }
+
+        function smSetTabIcon(entry, url) {
+            const fav = smFaviconFor(url);
+            if (entry.favKey === fav.key) return; // same site: don't touch the <img>, no flicker
+            entry.favKey = fav.key;
+            entry.icon.onerror = () => { entry.icon.onerror = null; entry.icon.src = SM_GENERIC_ICON; };
+            entry.icon.src = fav.src;
+        }
+
+        function smMakeRow(extraClass, tabId) {
+            const hasTab = tabId !== undefined;
+            const row = document.createElement('div');
+            row.className = 'sm-tab-row' + (extraClass ? ' ' + extraClass : '');
+
+            const idEl = document.createElement('span');
+            idEl.className = 'sm-tab-id';
+            idEl.textContent = hasTab ? '#' + tabId : '';
+            const pidEl = document.createElement('span');
+            pidEl.className = 'sm-tab-id';
+
+            const name = document.createElement('div');
+            name.className = 'sm-tab-name';
+            const icon = document.createElement('img');
+            icon.className = 'sm-tab-icon';
+            icon.alt = '';
+            icon.width = 14;
+            icon.height = 14;
+            icon.draggable = false;
+            const text = document.createElement('span');
+            text.className = 'sm-tab-text';
+            const badge = document.createElement('span');
+            badge.className = 'sm-tab-badge';
+            badge.style.display = 'none';
+            name.append(icon, badge, text);
+
+            const cpu = document.createElement('span');
+            cpu.className = 'sm-tab-num';
+            const ram = document.createElement('span');
+            ram.className = 'sm-tab-num';
+            const swap = document.createElement('span');
+            swap.className = 'sm-tab-num';
+            swap.title = 'Memory of this process currently pushed out to swap (VmSwap)';
+            const disk = document.createElement('span');
+            disk.className = 'sm-tab-num';
+
+            let endBtn = null;
+            if (hasTab) {
+                endBtn = document.createElement('button');
+                endBtn.type = 'button';
+                endBtn.className = 'sm-tab-end';
+                endBtn.textContent = 'End';
+                endBtn.title = 'Close this tab';
+            }
+
+            row.append(idEl, pidEl, name, cpu, ram, swap, disk, endBtn || document.createElement('span'));
+            const entry = { row, idEl, pidEl, name, icon, badge, text, cpu, ram, swap, disk, endBtn, favKey: null, tabId, confirming: false, confirmTimer: null };
+            if (endBtn) smWireEndButton(entry);
+            if (hasTab) smWireContextMenu(entry);
+            return entry;
+        }
+
+        // Right-click a tab row for the native menu (hard freeze, soft freeze, suspend, end).
+        function smWireContextMenu(entry) {
+            entry.row.addEventListener('contextmenu', (e) => {
+                e.preventDefault();
+                entry.row.classList.add('is-ctx-target');
+                window.__TAURI__.core
+                    .invoke('show_monitor_tab_menu', { id: entry.tabId, x: e.clientX, y: e.clientY })
+                    .catch((err) => window.__smNote('Menu failed: ' + ((err && err.message) || err)))
+                    .finally(() => setTimeout(() => entry.row.classList.remove('is-ctx-target'), 600));
+            });
+        }
+
+        // "End" closes the tab (same path as closing it from the tab bar, so
+        // Ctrl+Shift+T can bring it back). It takes two clicks, because the list
+        // re-sorts as usage changes and a stray click shouldn't kill the wrong tab.
+        function smWireEndButton(entry) {
+            const reset = () => {
+                entry.confirming = false;
+                clearTimeout(entry.confirmTimer);
+                entry.endBtn.classList.remove('is-confirm');
+                entry.endBtn.textContent = 'End';
+            };
+            entry.endBtn.addEventListener('click', async () => {
+                if (!entry.confirming) {
+                    entry.confirming = true;
+                    entry.endBtn.classList.add('is-confirm');
+                    entry.endBtn.textContent = 'Sure?';
+                    entry.confirmTimer = setTimeout(reset, 2500);
+                    return;
+                }
+                clearTimeout(entry.confirmTimer);
+                entry.endBtn.disabled = true;
+                entry.endBtn.textContent = '...';
+                try {
+                    await window.__TAURI__.core.invoke('close_tab', { id: entry.tabId });
+                } catch (err) {
+                    console.error('Failed to end tab ' + entry.tabId + ':', err);
+                    entry.endBtn.disabled = false;
+                    reset();
+                    return;
+                }
+                entry.row.remove();
+                smTabRows.delete(entry.tabId);
+            });
+        }
+
+        // Rows are kept per tab id and updated in place, so the favicons are
+        // not reloaded every poll. Page titles and URLs come from websites, so
+        // this only ever uses textContent / properties, never innerHTML.
+        const smTabRows = new Map(); // tab id -> row entry
+        let smTable = null, smHead = null, smEmpty = null, smOther = null;
+        const smOtherSub = new Map(); // bucket label -> row entry
+        let smMainPid = null;  // PID of the main app process, from get_system_stats
+        let smMainRss = null;  // its RSS in MB (same figure ps and most system monitors show)
+
+        // Sorting: by RAM (default), CPU, swap, disk, or tab order. Usage changes every second, so the
+        // order is only re-applied every few seconds (values still update live), which keeps
+        // rows from jumping around under the cursor.
+        let smSortKey = 'ram';
+        try {
+            const k = localStorage.getItem('sm-sort-key');
+            if (k === 'ram' || k === 'cpu' || k === 'swap' || k === 'disk' || k === 'id') smSortKey = k;
+        } catch (_) {}
+        // Group tabs by the renderer process (PID) they run in. On by default; remembered in localStorage.
+        let smGroupRenderer = true;
+        try { if (localStorage.getItem('sm-group-renderer') === '0') smGroupRenderer = false; } catch (_) {}
+        const smGroupCheckbox = document.getElementById('sm-group-checkbox');
+        const smGroupLabel = document.getElementById('sm-group-label');
+        smGroupCheckbox.checked = smGroupRenderer;
+        smGroupLabel.classList.toggle('is-active', smGroupRenderer);
+        smGroupCheckbox.addEventListener('change', () => {
+            smGroupRenderer = smGroupCheckbox.checked;
+            smGroupLabel.classList.toggle('is-active', smGroupRenderer);
+            try { localStorage.setItem('sm-group-renderer', smGroupRenderer ? '1' : '0'); } catch (_) {}
+            if (smLastTabs) renderTabTable(smLastTabs, smLastOther.cpu, smLastOther.mem, smLastOther.breakdown, smLastOther.diskR, smLastOther.diskW, smLastOther.swap);
+        });
+        const smRendererRows = new Map(); // pid -> renderer header row entry
+        const smOpenRenderers = new Set(); // pids whose dropdown is expanded (collapsed by default)
+        const SM_RESORT_MS = 4000;
+        let smLastResort = 0;
+        let smOrder = [];
+        let smLastTabs = null;
+        let smLastOther = { cpu: 0, mem: undefined, breakdown: [], diskR: 0, diskW: 0, swap: 0 };
+
+        function smUpdateSortMarks() {
+            if (!smHead) return;
+            smHead.querySelectorAll('.sm-sort').forEach((c) => {
+                const on = c.dataset.key === smSortKey;
+                c.classList.toggle('is-sorted', on);
+                c.textContent = c.dataset.label + (on ? (c.dataset.key === 'id' ? '\u25B2' : '\u25BC') : '');
+            });
+        }
+
+        function buildTabTable() {
+            smTable = document.createElement('div');
+            smTable.className = 'sm-tab-table';
+
+            smHead = document.createElement('div');
+            smHead.className = 'sm-tab-head';
+            ['ID', 'PID', 'Tab', 'CPU', 'RAM', 'Swap', 'Disk', ''].forEach((text, i) => {
+                const c = document.createElement('span');
+                if (i >= 3 && i <= 6) c.className = 'sm-tab-num';
+                c.textContent = text;
+                const key = i === 0 ? 'id' : i === 3 ? 'cpu' : i === 4 ? 'ram' : i === 5 ? 'swap' : i === 6 ? 'disk' : null;
+                if (key) {
+                    c.classList.add('sm-sort');
+                    c.dataset.key = key;
+                    c.dataset.label = text;
+                    c.title = key === 'id' ? 'Sort by tab order' : 'Sort by ' + text + ' (highest first)'
+                        + (key === 'disk' ? ' - real storage reads/writes, not cache hits' : '')
+                        + (key === 'ram' ? ' - PSS: shared memory is split between processes' : '')
+                        + (key === 'swap' ? ' - memory pushed out to swap (VmSwap)' : '');
+                    c.addEventListener('click', () => {
+                        smSortKey = key;
+                        smLastResort = 0; // re-sort on the next refresh
+                        try { localStorage.setItem('sm-sort-key', key); } catch (_) {}
+                        smUpdateSortMarks();
+                        if (smLastTabs) renderTabTable(smLastTabs, smLastOther.cpu, smLastOther.mem, smLastOther.breakdown, smLastOther.diskR, smLastOther.diskW, smLastOther.swap);
+                    });
+                }
+                smHead.appendChild(c);
+            });
+            smUpdateSortMarks();
+
+            smEmpty = document.createElement('div');
+            smEmpty.className = 'sm-tab-empty';
+            smEmpty.textContent = 'No tabs open';
+
+            smOther = smMakeRow('is-other');
+            smOther.name.title = 'Main app, tab bar, network and GPU helpers, and this monitor window (unless excluded)';
+            smOther.text.textContent = 'Browser & helpers';
+            smOther.icon.src = SM_HELPER_ICON;
+
+            smTable.append(smHead, smEmpty, smOther.row);
+            viewProcesses.replaceChildren(smTable);
+        }
+
+        function renderTabTable(tabs, otherCpu, otherMem, otherBreakdown, otherDiskR, otherDiskW, otherSwap) {
+            if (!Array.isArray(tabs)) return;
+            if (!smTable) buildTabTable();
+
+            smLastTabs = tabs;
+            smLastOther = { cpu: otherCpu, mem: otherMem, breakdown: otherBreakdown, diskR: otherDiskR, diskW: otherDiskW, swap: otherSwap };
+
+            // Suspended tabs sink to the bottom; the rest follow the chosen sort key.
+            const byKey = (a, b) => {
+                if (a.suspended !== b.suspended) return a.suspended ? 1 : -1;
+                let d = 0;
+                if (smSortKey === 'cpu') d = (b.cpu_percent - a.cpu_percent) || (b.mem_mb - a.mem_mb);
+                else if (smSortKey === 'swap') d = ((b.swap_mb || 0) - (a.swap_mb || 0)) || (b.mem_mb - a.mem_mb);
+                else if (smSortKey === 'disk') d = ((b.disk_read_kbps + b.disk_write_kbps) - (a.disk_read_kbps + a.disk_write_kbps)) || (b.mem_mb - a.mem_mb);
+                else if (smSortKey === 'ram') d = (b.mem_mb - a.mem_mb) || (b.cpu_percent - a.cpu_percent);
+                else d = a.id - b.id;
+                return d || (a.id - b.id);
+            };
+            const knownIds = new Set(smOrder);
+            const sameSet = tabs.length === smOrder.length && tabs.every((t) => knownIds.has(t.id));
+            const now = Date.now();
+            let sorted;
+            if (!sameSet || now - smLastResort >= SM_RESORT_MS) {
+                sorted = tabs.slice().sort(byKey);
+                smOrder = sorted.map((t) => t.id);
+                smLastResort = now;
+            } else {
+                const byId = new Map(tabs.map((t) => [t.id, t]));
+                sorted = smOrder.map((id) => byId.get(id));
+            }
+
+            // Drop rows for tabs that are gone.
+            const liveIds = new Set(sorted.map((t) => t.id));
+            for (const [id, entry] of smTabRows) {
+                if (!liveIds.has(id)) { entry.row.remove(); smTabRows.delete(id); }
+            }
+
+            // All: with two or more windows, tabs are grouped under a header row per session
+            // (header = that session's totals). A selected session shows just its own tabs.
+            const sessions = smBuildSessions(sorted);
+            const scoped = smScope === 'all' ? null : (sessions.find((s) => s.win === smScope) || null);
+            const grouped = !scoped && sessions.length >= 2;
+            const liveWins = new Set(sessions.map((s) => s.win));
+            for (const [win, entry] of smSessionRows) {
+                if (!grouped || !liveWins.has(win)) { entry.row.remove(); smSessionRows.delete(win); }
+            }
+
+            let prev = smHead;
+            const placed = new Set();
+            const place = (row) => {
+                // Only move a row if it isn't already in the right spot.
+                if (prev.nextSibling !== row) smTable.insertBefore(row, prev.nextSibling);
+                prev = row;
+            };
+
+            const usedRenderers = new Set();
+            const groups = scoped ? [scoped] : grouped ? sessions : [{ tabs: sorted }];
+            const visibleCount = groups.reduce((n, g) => n + g.tabs.length, 0);
+            smEmpty.style.display = visibleCount === 0 ? '' : 'none';
+            navProcesses.textContent = 'Processes (' + visibleCount + ')';
+            groups.forEach((s) => {
+                if (grouped) {
+                    let head = smSessionRows.get(s.win);
+                    if (!head) { head = smMakeRow('is-session'); smSessionRows.set(s.win, head); }
+                    head.text.textContent = s.label + ' \u00B7 ' + smTabCountText(s.tabs.length);
+                    head.name.title = 'Totals for the tabs in this window. Shared helpers (network, GPU, main app) are counted under Browser & helpers.';
+                    head.cpu.textContent = smFormatCpu(s.cpu);
+                    head.ram.textContent = s.mem + ' MB';
+                    head.swap.textContent = smFormatSwap(s.swap);
+                    smSetDisk(head.disk, s.diskR, s.diskW);
+                    place(head.row);
+                }
+                const renderTabRow = (t, member) => {
+                    let entry = smTabRows.get(t.id);
+                    if (!entry) { entry = smMakeRow('', t.id); smTabRows.set(t.id, entry); }
+
+                    const idle = t.suspended || t.frozen || t.hard_frozen;
+                    entry.row.className = 'sm-tab-row' + (t.active ? ' is-active' : '') + (idle ? ' is-idle' : '') + (member ? ' is-member' : '');
+                    entry.name.title = t.url || '';
+                    entry.pidEl.textContent = (t.suspended || t.pid === null || t.pid === undefined) ? '--' : String(t.pid);
+
+                    entry.text.textContent = (t.audio_playing ? '\u266A ' : '') + (t.title || t.url || 'New Tab');
+
+                    // State badge: SUSPENDED = closed, memory given back; FROZEN = stopped but still
+                    // loaded; SOFT FROZEN = running with timers/animations held back.
+                    let badge = '', badgeClass = '';
+                    if (t.suspended) { badge = 'suspended'; badgeClass = 'is-suspended'; }
+                    else if (t.hard_frozen) { badge = 'frozen'; badgeClass = 'is-frozen'; }
+                    else if (t.frozen) { badge = 'soft frozen'; badgeClass = 'is-soft'; }
+                    entry.badge.textContent = badge;
+                    entry.badge.className = 'sm-tab-badge' + (badgeClass ? ' ' + badgeClass : '');
+                    entry.badge.style.display = badge ? '' : 'none';
+                    smSetTabIcon(entry, t.url);
+
+                    if (t.suspended) {
+                        entry.cpu.textContent = '--';
+                        entry.ram.textContent = '--';
+                        entry.swap.textContent = '--';
+                        entry.disk.textContent = '--';
+                        entry.disk.title = '';
+                    } else {
+                        entry.cpu.textContent = smFormatCpu(t.cpu_percent);
+                        entry.ram.textContent = t.mem_mb + ' MB';
+                        entry.swap.textContent = smFormatSwap(t.swap_mb);
+                        smSetDisk(entry.disk, t.disk_read_kbps, t.disk_write_kbps);
+                    }
+
+                    place(entry.row);
+                    placed.add(t.id);
+                
+                };
+                if (!smGroupRenderer) {
+                    s.tabs.forEach((t) => renderTabRow(t, false));
+                    return;
+                }
+                // Group live tabs by renderer pid. Two or more tabs on one pid get a header row;
+                // lone tabs, tabs without a known pid, and suspended tabs stay as plain rows.
+                const order = [];
+                const byPid = new Map();
+                const rest = [];
+                s.tabs.forEach((t) => {
+                    if (t.suspended) { rest.push(t); return; }
+                    const key = (t.pid === null || t.pid === undefined) ? 'none' : t.pid;
+                    if (!byPid.has(key)) { byPid.set(key, []); order.push(key); }
+                    byPid.get(key).push(t);
+                });
+                order.forEach((key) => {
+                    const list = byPid.get(key);
+                    if (key === 'none' || list.length < 2) { list.forEach((t) => renderTabRow(t, false)); return; }
+                    usedRenderers.add(key);
+                    let head = smRendererRows.get(key);
+                    if (!head) {
+                        head = smMakeRow('is-renderer');
+                        head.row.addEventListener('click', () => {
+                            if (smOpenRenderers.has(key)) smOpenRenderers.delete(key); else smOpenRenderers.add(key);
+                            if (smLastTabs) renderTabTable(smLastTabs, smLastOther.cpu, smLastOther.mem, smLastOther.breakdown, smLastOther.diskR, smLastOther.diskW, smLastOther.swap);
+                        });
+                        smRendererRows.set(key, head);
+                    }
+                    const open = smOpenRenderers.has(key);
+                    // Tabs sharing a renderer report that one process's numbers, so show it once (the max), not summed.
+                    const mx = (f) => list.reduce((m, t) => Math.max(m, t[f] || 0), 0);
+                    head.pidEl.textContent = String(key);
+                    head.text.textContent = (open ? '\u25BE ' : '\u25B8 ') + 'Shared renderer \u00B7 ' + list.length + ' tabs';
+                    head.name.title = 'One renderer process hosting: ' + list.map((t) => '#' + t.id + ' ' + (t.title || t.url || 'New Tab')).join(' | ')
+                        + '. Freezing it stops all of them, so it only freezes once every tab in it is idle.';
+                    head.cpu.textContent = smFormatCpu(mx('cpu_percent'));
+                    head.ram.textContent = mx('mem_mb') + ' MB';
+                    head.swap.textContent = smFormatSwap(mx('swap_mb'));
+                    smSetDisk(head.disk, mx('disk_read_kbps'), mx('disk_write_kbps'));
+                    place(head.row);
+                    if (open) list.forEach((t) => renderTabRow(t, true));
+                });
+                rest.forEach((t) => renderTabRow(t, false));
+            });
+            for (const [pid, entry] of smRendererRows) {
+                if (!usedRenderers.has(pid)) { entry.row.remove(); smRendererRows.delete(pid); }
+            }
+            // Rows of tabs outside the selected session stay cached but leave the table.
+            for (const [id, entry] of smTabRows) {
+                if (!placed.has(id) && entry.row.parentNode) entry.row.remove();
+            }
+
+            if (!scoped && typeof otherMem === 'number') {
+                smOther.cpu.textContent = smFormatCpu(otherCpu || 0);
+                smOther.ram.textContent = otherMem + ' MB';
+                smOther.swap.textContent = smFormatSwap(otherSwap);
+                smSetDisk(smOther.disk, otherDiskR, otherDiskW);
+                smOther.row.style.display = '';
+            } else {
+                smOther.row.style.display = 'none';
+            }
+
+            // Breakdown of the "Browser & helpers" row, one small row per kind of process.
+            const items = (!scoped && typeof otherMem === 'number' && Array.isArray(otherBreakdown)) ? otherBreakdown : [];
+            const seen = new Set(items.map((i) => i.label));
+            for (const [label, entry] of smOtherSub) {
+                if (!seen.has(label)) { entry.row.remove(); smOtherSub.delete(label); }
+            }
+            let after = smOther.row;
+            items.forEach((item) => {
+                let entry = smOtherSub.get(item.label);
+                if (!entry) { entry = smMakeRow('is-sub'); smOtherSub.set(item.label, entry); }
+                entry.text.textContent = item.label + (item.count > 1 ? ' (' + item.count + ')' : '');
+                entry.cpu.textContent = smFormatCpu(item.cpu_percent || 0);
+                entry.ram.textContent = item.mem_mb + ' MB';
+                if (item.label === 'Main app' && smMainPid !== null) {
+                    entry.pidEl.textContent = String(smMainPid);
+                    entry.pidEl.title = 'Main browser process (RAM shown here is PSS' + (smMainRss !== null ? '; RSS is ' + smMainRss + ' MB, the number ps shows' : '') + ')';
+                }
+                if (after.nextSibling !== entry.row) smTable.insertBefore(entry.row, after.nextSibling);
+                after = entry.row;
+            });
+        }
+
+        async function renderSystemMonitor() {
+            const rowsEl = document.getElementById('system-monitor-rows');
+            let stats;
+            try {
+                stats = await window.__TAURI__.core.invoke('get_system_stats', { excludeSelf });
+            } catch (err) {
+                console.error('Failed to load system stats:', err);
+                rowsEl.innerHTML = `<div class="sm-loading" style="color:#a05050;">Failed to load stats: ${(err && err.message) || err}</div>`;
+                initialized = false;
+                return;
+            }
+
+            if (!initialized) {
+                rowsEl.innerHTML = '';
+                initMetric('cpu', 'CPU (browser)', '#d4d4d4');
+                initMetric('ram', 'RAM (browser, PSS)', '#a3a3a3', "PSS: memory shared between processes is split among them instead of counted once per process, so this total is lower than Task Manager / GNOME Resources and matches what closing the browser frees.");
+                initMetric('disk', 'Disk I/O', '#737373');
+                smResetSessionUsage();
+                initialized = true;
+            }
+
+            const memPct = stats.mem_total_mb ? (stats.mem_used_mb / stats.mem_total_mb) * 100 : 0;
+            const diskKbps = stats.disk_read_kbps + stats.disk_write_kbps;
+            const diskPct = Math.min(100, (diskKbps / (20 * 1024)) * 100);
+
+            pushSample('cpu', stats.cpu_percent, Math.round(stats.cpu_percent) + '%');
+            pushSample('ram', memPct, stats.mem_used_mb + ' MB');
+
+            // The kernel's own count for the memory-limited tabs group. This is what the limit
+            // actually enforces; the PSS figures above count shared pages differently.
+            if (stats.tabs_cgroup_mb !== null && stats.tabs_cgroup_mb !== undefined) {
+                if (!metrics.tabs) {
+                    initMetric('tabs', 'Tabs (limit, cgroup)', '#8a8a8a',
+                        'RAM the kernel charges to tab processes vs. their current cap. Memory beyond the cap is pushed to swap, shown in brackets.');
+                }
+                const cap = stats.tabs_cgroup_max_mb;
+                const tabsPct = cap ? Math.min(100, (stats.tabs_cgroup_mb / cap) * 100) : 0;
+                const swapTxt = stats.tabs_cgroup_swap_mb ? ' (+' + stats.tabs_cgroup_swap_mb + ' MB swap)' : '';
+                pushSample('tabs', tabsPct, stats.tabs_cgroup_mb + (cap ? ' / ' + cap : '') + ' MB' + swapTxt);
+            }
+
+            const sessions = smBuildSessions(stats.tabs || []);
+            smSyncSessionBar(sessions);
+            smRenderSummary(stats);
+            pushSample('disk', diskPct, '\u2193 ' + smFormatKbps(stats.disk_read_kbps) + '  \u2191 ' + smFormatKbps(stats.disk_write_kbps));
+
+            if (stats.gpu_percent !== null && stats.gpu_percent !== undefined) {
+                if (!metrics.gpu) initMetric('gpu', (stats.gpu_name || 'GPU') + ' (system)', '#525252');
+                pushSample('gpu', stats.gpu_percent, Math.round(stats.gpu_percent) + '%');
+            } else if (!gpuUnavailableShown) {
+                const note = document.createElement('div');
+                note.className = 'sm-gpu-unavailable';
+                note.textContent = 'GPU usage unavailable (requires nvidia-smi)';
+                rowsEl.appendChild(note);
+                gpuUnavailableShown = true;
+            }
+
+            // The "Main app" line under "Browser & helpers" gets this PID in its PID column.
+            smMainPid = typeof stats.main_pid === 'number' ? stats.main_pid : null;
+            smMainRss = typeof stats.main_rss_mb === 'number' ? stats.main_rss_mb : null;
+            renderTabTable(stats.tabs, stats.other_cpu_percent, stats.other_mem_mb, stats.other_breakdown, stats.other_disk_read_kbps, stats.other_disk_write_kbps, stats.other_swap_mb);
+            smUpdateSessionUsage(sessions, stats.mem_total_mb);
+        }
+
+        loadExcludeSelfSetting().then(renderSystemMonitor);
+        const smInterval = setInterval(renderSystemMonitor, 1000);
+        window.addEventListener('beforeunload', () => clearInterval(smInterval));
+    </script>
+</body>
+</html>

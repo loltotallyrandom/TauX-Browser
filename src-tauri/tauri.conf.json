@@ -7,11 +7,18 @@
     "frontendDist": "../ui"
   },
   "app": {
-    "withGlobalTauri": true
+    "withGlobalTauri": true,
+    "security": {
+      "assetProtocol": {
+        "enable": true,
+        "scope": ["$RESOURCE/**"]
+      }
+    }
   },
   "bundle": {
     "active": true,
     "targets": "all",
+       "resources": ["resources/boot.wav", "resources/sounds/*", "resources/easylist*.json"],
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

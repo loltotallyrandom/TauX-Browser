@@ -1,0 +1,23 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "permission": [
+    {
+      "identifier": "allow-site-menu",
+      "description": "The commands the in-page site menu calls (it is drawn inside the tab, so web pages invoke them)",
+      "commands": {
+        "allow": [
+          "site_menu_data",
+          "site_menu_set_permission",
+          "site_menu_set_blocking",
+          "site_menu_cookies",
+          "site_menu_clear_cookies",
+          "site_menu_clear_site_data",
+          "site_menu_set_cookie_tracking",
+          "site_menu_delete_cookie",
+          "get_block_third_party_cookies",
+          "set_block_third_party_cookies"
+        ]
+      }
+    }
+  ]
+}

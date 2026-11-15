@@ -1,0 +1,16 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "site-menu",
+  "description": "Only the site menu commands, for pages loaded in tabs",
+  "windows": ["main", "win-*"],
+  "webviews": ["tab-*"],
+  "remote": {
+    "urls": ["http://*/*", "https://*/*"]
+  },
+  "permissions": [
+    "allow-site-menu",
+    "allow-set-bookmark-group",
+    "allow-rename-bookmark-group",
+    "allow-delete-bookmark-group"
+  ]
+}

@@ -1,0 +1,27 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "remote-pages",
+  "description": "Web pages: only the commands the injected page scripts need",
+  "windows": [
+    "main",
+    "win-*",
+    "tab-*",
+    "chrome-ui",
+    "chrome-*",
+    "permission-prompt",
+    "save-password-prompt",
+    "system-monitor"
+  ],
+  "remote": {
+    "urls": [
+      "http://*",
+      "https://*",
+      "file://*",
+      "quark-archive://*"
+    ]
+  },
+  "permissions": [
+    "allow-page-commands",
+    "core:event:default"
+  ]
+}

@@ -1,10 +1,73 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+    <script>
+    // ─── User custom CSS (Settings → Custom CSS) ───
+    // Applies the same saved stylesheet used for the browser chrome to this
+    // page too. Defines window.__qbApplyCustomCss so the backend's
+    // apply_custom_css command (which now evals into every open tab, not
+    // just the chrome webview) can live-update this page while the user is
+    // editing, then loads whatever was last saved on page load. Polls for
+    // window.__TAURI__ since this runs at the very top of <head>, before
+    // Tauri's own injected API is guaranteed ready.
+    (function qbCustomCssInit() {
+        window.__qbApplyCustomCss = function(css) {
+            try {
+                let styleEl = document.getElementById('qb-custom-css-style');
+                if (!styleEl) {
+                    styleEl = document.createElement('style');
+                    styleEl.id = 'qb-custom-css-style';
+                }
+                // appendChild moves an already-attached node to the end,
+                // which keeps this stylesheet last (and therefore winning
+                // ties) even if it already existed from an earlier apply.
+                (document.head || document.documentElement).appendChild(styleEl);
+                styleEl.textContent = css || '';
+            } catch (e) {}
+        };
+        function loadSavedCustomCss() {
+            try {
+                window.__TAURI__.core.invoke('get_setting', { key: 'custom_css' }).then((css) => {
+                    if (css) window.__qbApplyCustomCss(css);
+                }).catch(() => {});
+            } catch (e) {}
+        }
+        if (window.__TAURI__ && window.__TAURI__.core) {
+            loadSavedCustomCss();
+        } else {
+            const poll = setInterval(() => {
+                if (window.__TAURI__ && window.__TAURI__.core) {
+                    clearInterval(poll);
+                    loadSavedCustomCss();
+                }
+            }, 30);
+        }
+    })();
+    </script>
+
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Search</title>
     <style>
+/* UI font: DM Sans (open source, SIL OFL), bundled in fonts/ next to this page. */
+@font-face {
+  font-family: 'DM Sans';
+  font-style: normal;
+  font-weight: 100 1000;
+  font-display: swap;
+  src: url('fonts/dm-sans-latin-ext-wght-normal.woff2') format('woff2');
+  unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF;
+}
+@font-face {
+  font-family: 'DM Sans';
+  font-style: normal;
+  font-weight: 100 1000;
+  font-display: swap;
+  src: url('fonts/dm-sans-latin-wght-normal.woff2') format('woff2');
+  unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;
+}
+:root { --ui-font: 'DM Sans', 'Helvetica Neue', Helvetica, Arial, sans-serif; }
+
         :root {
             --text-color: #ffffff;
             --accent-color: #4ade80;
@@ -35,7 +98,7 @@
         body {
             background-color: #0d0d0d;
             color: var(--text-color);
-            font-family: 'Cascadia Code', monospace;
+            font-family: var(--ui-font);
             min-height: 100vh;
             padding: 40px 5%;
         }
@@ -61,7 +124,6 @@
             color: #808080;
             font-size: 1rem;
             letter-spacing: 3px;
-            text-transform: uppercase;
         }
 
         #spinner {
@@ -83,6 +145,90 @@
         }
 
         @keyframes spin { to { transform: rotate(360deg); } }
+        
+.qb-loader {
+    position: relative;
+    width: 48px;
+    height: 44px;
+}
+
+.qb-loader span {
+    position: absolute;
+    inset: 0;
+}
+
+/* --c = solid color, --c0 = same color fully transparent (avoids gray fringing) */
+.qb-loader span:nth-child(1) { --c: rgba(59,130,246,1);  --c0: rgba(59,130,246,0);  --d: 0s;  } /* blue  */
+.qb-loader span:nth-child(2) { --c: rgba(74,222,128,1);  --c0: rgba(74,222,128,0);  --d: -0.73s; } /* green */
+.qb-loader span:nth-child(3) { --c: rgba(239,68,68,1);   --c0: rgba(239,68,68,0);   --d: -1.47s; } /* red   */
+
+/* head */
+.qb-loader span::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: var(--c);
+animation: qb-orbit 2.2s cubic-bezier(0.5, 0, 0.2, 1) infinite;
+    animation-delay: var(--d);
+}
+
+/* meteor trail: tapered streak, right end sits on the head's center */
+.qb-loader span::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 32px;
+    height: 12px;
+    transform-origin: 100% 50%;
+    background: linear-gradient(to right, var(--c0), var(--c));
+    clip-path: polygon(0 50%, 100% 0, 100% 100%);
+    opacity: 0.9;
+animation:
+    qb-trail-pos 2.2s cubic-bezier(0.5, 0, 0.2, 1) infinite,
+    qb-trail-rot 2.2s linear infinite,
+    qb-trail-len 2.2s ease-in-out infinite;
+    animation-delay: var(--d), var(--d), var(--d);
+}
+
+/* each move now takes ~27% of the cycle (0.8s), with a short rest between */
+@keyframes qb-orbit {
+    0%, 6.6%      { transform: translate(18px, 2px); }   /* top */
+    33.3%, 40%    { transform: translate(34px, 30px); }  /* bottom right */
+    66.6%, 73.3%  { transform: translate(2px, 30px); }   /* bottom left */
+    100%          { transform: translate(18px, 2px); }
+}
+
+@keyframes qb-trail-pos {
+    0%, 6.6%      { translate: -8px 2px; }
+    33.3%, 40%    { translate: 8px 30px; }
+    66.6%, 73.3%  { translate: -24px 30px; }
+    100%          { translate: -8px 2px; }
+}
+
+/* rotation only flips during rests, when the trail has zero length */
+@keyframes qb-trail-rot {
+    0%, 36%       { rotate: 60.26deg; }
+    36.01%, 70%   { rotate: 180deg; }
+    70.01%, 100%  { rotate: 299.74deg; }
+}
+
+/* streak grows to full length mid-move (when the dot is fastest), shrinks as it settles */
+@keyframes qb-trail-len {
+    0%, 6.6%  { scale: 0 1; }
+    20%       { scale: 1 1; }
+    33.3%     { scale: 0 1; }
+    40%       { scale: 0 1; }
+    53.3%     { scale: 1 1; }
+    66.6%     { scale: 0 1; }
+    73.3%     { scale: 0 1; }
+    86.6%     { scale: 1 1; }
+    100%      { scale: 0 1; }
+}
 
         #spinner p { color: #555; font-size: 13px; }
 
@@ -99,7 +245,7 @@
             font-size: 16px;
             font-weight: bold;
             cursor: pointer;
-            font-family: 'Cascadia Code', monospace;
+            font-family: var(--ui-font);
         }
 
         .result-title:hover { text-decoration: underline; }
@@ -140,7 +286,7 @@
             color: #808080;
             padding: 4px 2px;
             cursor: pointer;
-            font-family: 'Cascadia Code', monospace;
+            font-family: var(--ui-font);
             font-size: 12px;
             letter-spacing: 1px;
             transition: border-color 0.2s, color 0.2s;
@@ -157,39 +303,104 @@
             margin-bottom: 20px;
         }
 
+        /* Masonry is built in JS (see layoutImageCards): a card is only added once its size is
+           known and is never moved afterwards. CSS multi-column (column-count) re-balanced every
+           card across the columns each time an image loaded or a page was appended. */
         #image-results {
-            display: block;
-            column-count: 4;
-            column-gap: 12px;
+            display: flex;
+            align-items: flex-start;
+            gap: 12px;
         }
-        #image-results.hidden {
+               #image-results.hidden {
             display: none !important;
         }
-        @media (max-width: 1000px) { #image-results { column-count: 3; } }
-        @media (max-width: 700px) { #image-results { column-count: 2; } }
+
+        /* News and Videos tabs */
+        #news-results.hidden, #video-results.hidden { display: none !important; }
+        .tab-msg { color: #555; font-size: 13px; }
+        .news-meta {
+            color: var(--results-text-color, #a0a0a0);
+            font-size: 12px;
+            margin-top: 4px;
+        }
+        .tab-loading {
+    grid-column: 1 / -1;   /* spans the full row when inside the video grid */
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+    padding: 40px 0;
+    color: #555;
+    font-size: 13px;
+}
+.tab-loading p { margin: 0; }
+        #video-results {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+            gap: 22px 18px;
+        }
+        .video-card { cursor: pointer; min-width: 0; }
+        .video-thumb {
+            position: relative;
+            aspect-ratio: 16 / 9;
+            background: #111;
+            border-radius: 10px;
+            overflow: hidden;
+        }
+        .video-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+        .video-duration {
+            position: absolute;
+            right: 6px;
+            bottom: 6px;
+            background: rgba(0, 0, 0, 0.8);
+            color: #fff;
+            font-size: 11px;
+            padding: 2px 6px;
+            border-radius: 4px;
+        }
+        .video-title {
+            color: var(--result-title-color, #4ade80);
+            font-size: 14px;
+            font-weight: bold;
+            line-height: 1.35;
+            margin-top: 8px;
+            font-family: var(--ui-font);
+        }
+        .video-card:hover .video-title { text-decoration: underline; }
+        .video-meta {
+            color: var(--results-text-color, #a0a0a0);
+            font-size: 12px;
+            margin-top: 4px;
+        }
+        .img-col {
+            flex: 1 1 0;
+            min-width: 0;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
         .image-card {
             position: relative;
             border-radius: 6px;
             overflow: hidden;
             background: #111;
             cursor: pointer;
-            break-inside: avoid;
-            margin-bottom: 12px;
         }
         .image-card img {
             width: 100%;
             height: auto;
             display: block;
         }
+        /* Image was slow to report its size: reserve a fixed box so it can't resize later. */
+        .image-card.ratio-fallback { aspect-ratio: 4 / 3; }
+        .image-card.ratio-fallback img { height: 100%; object-fit: cover; }
         #image-results.square-ratio {
-            column-count: initial;
             display: grid;
             grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
             gap: 12px;
         }
         #image-results.square-ratio .image-card {
             aspect-ratio: 1 / 1;
-            margin-bottom: 0;
         }
         #image-results.square-ratio .image-card img {
             width: 100%;
@@ -228,11 +439,11 @@
         #image-panel {
             display: none;
             position: fixed;
-            top: 90px;
+            top: 10px;
             right: 0;
-            width: 420px;
+            bottom: 0;
+            width: 400px;
             max-width: 90vw;
-            height: calc(100vh - 90px);
             background: var(--image-sidebar-bg, #111111);
             border: 1px solid #2a2a2a;
             border-right: none;
@@ -295,7 +506,7 @@
             padding: 8px 12px;
             border-radius: 6px;
             cursor: pointer;
-            font-family: 'Cascadia Code', monospace;
+            font-family: var(--ui-font);
             font-size: 12px;
             transition: border-color 0.2s;
         }
@@ -326,6 +537,8 @@
             flex-direction: row;
             gap: 10px;
             align-items: center;
+            position: relative;
+            right: -30px;            /* Was -20px, moved 10px further right */
         }
 
         #pagination {
@@ -345,7 +558,7 @@
             padding: 6px 14px;
             border-radius: 4px;
             cursor: pointer;
-            font-family: 'Cascadia Code', monospace;
+            font-family: var(--ui-font);
             font-size: 18px;
             transition: border-color 0.2s;
             -webkit-appearance: none;
@@ -356,8 +569,43 @@
         .page-btn:hover { border-color: var(--pagination-accent, #4ade80); }
         .page-btn:disabled { opacity: 0.3; cursor: default; }
 
-        #page-indicator { color: #555; font-size: 13px; }
-
+                   #page-indicator { display: inline-flex; align-items: center; }
+        .page-dot {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 24px;
+            height: 24px;
+            padding: 0;
+            border: none;
+            background: transparent;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+        }
+        .page-dot span {
+            width: 7px;
+            height: 7px;
+            border-radius: 50%;
+            background: var(--pagination-accent, #4ade80);
+            opacity: 0.4;
+            color: var(--pagination-accent, #4ade80);
+            font-family: var(--ui-font);
+            font-size: 0;
+            line-height: 1;
+            transition: opacity 0.15s;
+        }
+        .page-dot:hover span,
+        .page-dot.active span {
+            width: auto;
+            height: auto;
+            border-radius: 0;
+            background: transparent;
+            font-size: 13px;
+            opacity: 0.75;
+        }
+        .page-dot.active { cursor: default; }
+        .page-dot.active span { font-weight: bold; opacity: 1; }
         #ai-box {
             display: none;
             background: var(--ai-box-bg, #111);
@@ -373,7 +621,6 @@
             letter-spacing: 2px;
             color: var(--ai-label-accent, #4ade80);
             opacity: 0.6;
-            text-transform: uppercase;
             margin-bottom: 10px;
         }
 
@@ -403,7 +650,7 @@
             padding: 7px 16px;
             border-radius: 999px;
             cursor: pointer;
-            font-family: 'Cascadia Code', monospace;
+            font-family: var(--ui-font);
             font-size: 12px;
             letter-spacing: 1px;
             flex-shrink: 0;
@@ -461,24 +708,28 @@
     </div>
 
     <div id="spinner">
-        <div class="spin"></div>
-        <p>Searching...</p>
-    </div>
+    <div class="qb-loader"><span></span><span></span><span></span></div>
+    <p>Searching...</p>
+</div>
 
     <div id="results">
         <div id="results-tabs">
             <button class="results-tab active" id="tab-web" onclick="switchTab('web')">Web</button>
             <button class="results-tab" id="tab-images" onclick="switchTab('images')">Images</button>
+            <button class="results-tab" id="tab-news" onclick="switchTab('news')">News</button>
+            <button class="results-tab" id="tab-videos" onclick="switchTab('videos')">Videos</button>
         </div>
         <div id="results-list"></div>
-        <div id="image-spinner">
-            <div class="spin" style="margin:0 auto 12px;"></div>
-            Loading images...
-        </div>
         <div id="image-results" class="hidden"></div>
+        <div id="news-results" class="hidden"></div>
+        <div id="video-results" class="hidden"></div>
+       <div id="image-spinner">
+    <div class="qb-loader" style="margin:0 auto 12px;"><span></span><span></span><span></span></div>
+    Loading images...
+</div>
         <div id="pagination">
             <button class="page-btn" id="prev-btn">‹</button>
-            <span id="page-indicator">Page 1</span>
+            <span id="page-indicator"></span>
             <button class="page-btn" id="next-btn">›</button>
         </div>
     </div>
@@ -505,6 +756,51 @@
     </div>
 
     <script>
+        // ─── Click sounds ───
+        // Same SoundManager used in chrome.html/settings.html. No shadow
+        // DOM and no stopPropagation() anywhere in this file, so a plain
+        // e.target.closest() delegated listener is all that's needed here
+        // - including for the many buttons wired via inline onclick="..."
+        // attributes below, since those still bubble to document normally.
+        (function qbSoundInit() {
+            const cache = new Map();
+            async function loadBlobUrl(name) {
+                if (cache.has(name)) return cache.get(name);
+                const path = await window.__TAURI__.core.invoke('get_sound_path', { name });
+                const assetSrc = window.__TAURI__.core.convertFileSrc(path);
+                const res = await fetch(assetSrc);
+                if (!res.ok) throw new Error('fetch failed: ' + res.status);
+                const blob = await res.blob();
+                const blobUrl = URL.createObjectURL(blob);
+                cache.set(name, blobUrl);
+                return blobUrl;
+            }
+            async function play(name, opts) {
+                const volume = (opts && opts.volume !== undefined) ? opts.volume : 1.0;
+                try {
+                    const blobUrl = await loadBlobUrl(name);
+                    const audio = new Audio(blobUrl);
+                    audio.volume = volume;
+                    await audio.play();
+                } catch (e) {
+                    console.warn('[sound] play failed for', name, e);
+                }
+            }
+            window.__qbSounds = { play };
+        })();
+
+        // Delegated listener: every button (Web/Images tabs, prev/next
+        // page, AI button, wallpaper/customize menu, image panel
+        // controls), each search result title, each image thumbnail, the
+        // image panel's backdrop, and the QUARK logo all play the click
+        // sound. Covers inline onclick="..." elements too - those still
+        // bubble to document like any other click.
+        document.addEventListener('click', (e) => {
+            const el = e.target.closest('button, .result-title, .image-card, #image-panel-overlay, #header h2');
+            if (!el) return;
+            window.__qbSounds.play('click');
+        });
+
         const params = new URLSearchParams(window.location.search);
         const query = params.get('q') || '';
         let currentPage = parseInt(params.get('p') || '1');
@@ -529,13 +825,137 @@
         let imagesLoading = false;
         let imagesExhausted = false;
 
+        let newsLoaded = false;
+        let videosLoaded = false;
+
+        function timeAgo(s) {
+            const t = Date.parse(s);
+            if (isNaN(t)) return '';
+            const m = Math.round((Date.now() - t) / 60000);
+            if (m < 60) return Math.max(m, 1) + ' min ago';
+            const h = Math.round(m / 60);
+            if (h < 24) return h + ' hr ago';
+            const d = Math.round(h / 24);
+            return d + (d === 1 ? ' day ago' : ' days ago');
+        }
+
+        function tabMessage(box, text) {
+            box.innerHTML = '<p class=f"tab-msg">' + escapeHtml(text) + '</p>';
+        }
+        function tabLoading(box, text) {
+    box.innerHTML = '<div class="tab-loading"><div class="qb-loader"><span></span><span></span><span></span></div><p>' + escapeHtml(text) + '</p></div>';
+}
+
+        async function loadNews() {
+            newsLoaded = true;
+            const box = document.getElementById('news-results');
+tabLoading(box, 'Loading news...');
+            try {
+                const items = await Promise.race([
+                    window.__TAURI__.core.invoke('get_news_results', { query }),
+                    new Promise((_, reject) => setTimeout(() => reject('timeout after 20s'), 20000))
+                ]);
+                if (!items || items.length === 0) { tabMessage(box, 'No news found.'); return; }
+                box.innerHTML = items.map(n => `
+                    <div class="result">
+                        <div class="result-title" data-url="${escapeHtml(n.url)}" onclick="navigate(this.dataset.url)">${escapeHtml(n.title)}</div>
+                        <div class="news-meta">${escapeHtml([n.source, timeAgo(n.published)].filter(Boolean).join(' · '))}</div>
+                    </div>
+                `).join('');
+            } catch (err) {
+                newsLoaded = false;
+                tabMessage(box, "Couldn't load news. Click the News tab again to retry.");
+                console.error('News failed:', err);
+            }
+        }
+
+               let videoNext = null;
+        let videosLoading = false;
+        let videosDone = false;
+        const videoSeen = new Set();
+
+        function videoCardHtml(v) {
+            return '<div class="video-card" data-url="' + escapeHtml(v.url) + '" onclick="navigate(this.dataset.url)">' +
+                '<div class="video-thumb"><img src="' + escapeHtml(v.thumbnail) + '" loading="lazy" alt="">' +
+                (v.duration ? '<span class="video-duration">' + escapeHtml(v.duration) + '</span>' : '') +
+                '</div>' +
+                '<div class="video-title">' + escapeHtml(v.title) + '</div>' +
+                '<div class="video-meta">' + escapeHtml([v.channel, v.views, v.published].filter(Boolean).join(' · ')) + '</div>' +
+                '</div>';
+        }
+
+        async function loadVideos(append) {
+            if (videosLoading || (append && videosDone)) return;
+            videosLoading = true;
+            videosLoaded = true;
+            const box = document.getElementById('video-results');
+            let more = null;
+            if (append) {
+more = document.createElement('div');
+more.className = 'tab-loading';
+more.innerHTML = '<div class="qb-loader"><span></span><span></span><span></span></div><p>Loading more...</p>';
+box.appendChild(more);
+            } else {
+                videosDone = false;
+                videoNext = null;
+                videoSeen.clear();
+tabLoading(box, 'Loading videos...');
+            }
+            try {
+                const page = await Promise.race([
+                    window.__TAURI__.core.invoke('get_video_results', { query, next: videoNext }),
+                    new Promise((_, reject) => setTimeout(() => reject('timeout after 20s'), 20000))
+                ]);
+                const fresh = ((page && page.videos) || []).filter(v => !videoSeen.has(v.url));
+                fresh.forEach(v => videoSeen.add(v.url));
+                videoNext = (page && page.next) || null;
+                if (!videoNext) videosDone = true;
+                if (more) more.remove();
+                if (!append) box.innerHTML = '';
+                if (fresh.length === 0 && !append) {
+                    tabMessage(box, 'No videos found.');
+                } else {
+                    box.insertAdjacentHTML('beforeend', fresh.map(videoCardHtml).join(''));
+                }
+            } catch (err) {
+                console.error('Videos failed:', err);
+                if (append) {
+                    videosDone = true;
+                    if (more) more.textContent = "Couldn't load more videos.";
+                } else {
+                    videosLoaded = false;
+                    tabMessage(box, "Couldn't load videos. Click the Videos tab again to retry.");
+                }
+            }
+            videosLoading = false;
+            // If the batch didn't fill the screen there's nothing to scroll, so fetch the next one.
+            if (!videosDone && videoNext && document.getElementById('tab-videos').classList.contains('active') &&
+                document.documentElement.scrollHeight <= window.innerHeight + 600) {
+                loadVideos(true);
+            }
+        }
+
+        window.addEventListener('scroll', () => {
+            if (!document.getElementById('tab-videos').classList.contains('active')) return;
+            if (videosLoading || videosDone) return;
+            if (window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 600) {
+                loadVideos(true);
+            }
+        });
+
         function switchTab(tab) {
             document.getElementById('tab-web').classList.toggle('active', tab === 'web');
             document.getElementById('tab-images').classList.toggle('active', tab === 'images');
             document.getElementById('results-list').style.display = tab === 'web' ? 'block' : 'none';
             document.getElementById('pagination').style.display = tab === 'web' ? 'flex' : 'none';
             document.getElementById('image-results').classList.toggle('hidden', tab !== 'images');
+            document.getElementById('tab-news').classList.toggle('active', tab === 'news');
+            document.getElementById('tab-videos').classList.toggle('active', tab === 'videos');
+            document.getElementById('news-results').classList.toggle('hidden', tab !== 'news');
+            document.getElementById('video-results').classList.toggle('hidden', tab !== 'videos');
 
+            if (tab === 'news' && !newsLoaded) loadNews();
+            if (tab === 'videos' && !videosLoaded) loadVideos();
             if (tab === 'images' && !imagesLoaded) {
                 loadImages();
             }
@@ -545,11 +965,108 @@
             try {
                 const val = await window.__TAURI__.core.invoke('get_setting', { key: 'image_thumbnail_ratio' });
                 document.getElementById('image-results').classList.toggle('square-ratio', val === 'square');
+                ensureImageLayout();
             } catch (err) {
                 console.error("Failed to load image ratio setting:", err);
             }
         }
         applyImageRatioSetting();
+
+        // ---- Image grid layout -------------------------------------------------------------
+        // Every thumbnail is preloaded first, so its real size is known before its card is
+        // inserted. Cards go into the currently shortest column and never move afterwards.
+        let imageCols = [];
+        let imageColH = [];
+        let imageLayoutKey = null;
+
+        function imageColumnCount() {
+            if (window.matchMedia('(max-width: 700px)').matches) return 2;
+            if (window.matchMedia('(max-width: 1000px)').matches) return 3;
+            return 4;
+        }
+
+        function preloadThumb(src, ms) {
+            return new Promise(resolve => {
+                const im = new Image();
+                let done = false;
+                const finish = (r) => { if (done) return; done = true; clearTimeout(timer); resolve(r); };
+                const timer = setTimeout(() => finish({ status: 'slow' }), ms);
+                im.onload = () => finish(im.naturalWidth && im.naturalHeight
+                    ? { status: 'ok', w: im.naturalWidth, h: im.naturalHeight }
+                    : { status: 'slow' });
+                im.onerror = () => finish({ status: 'error' });
+                im.src = src;
+            });
+        }
+
+        function makeImageCard(img, idx, res) {
+            const card = document.createElement('div');
+            card.className = 'image-card';
+            card.dataset.order = idx;
+            card.addEventListener('click', () => openImagePanel(idx));
+
+            const el = document.createElement('img');
+            el.alt = '';
+            el.decoding = 'async';
+            if (res.status === 'ok') {
+                el.width = res.w;
+                el.height = res.h;
+                el.style.aspectRatio = res.w + ' / ' + res.h;
+                card.dataset.ratio = res.h / res.w;
+            } else {
+                card.classList.add('ratio-fallback');
+                card.dataset.ratio = 0.75;
+            }
+            el.addEventListener('error', () => { card.style.display = 'none'; });
+            el.src = img.thumbnail_src || img.img_src;
+
+            const title = document.createElement('div');
+            title.className = 'image-title';
+            title.textContent = img.title || '';
+
+            card.append(el, title);
+            return card;
+        }
+
+        function placeImageCard(card) {
+            const grid = document.getElementById('image-results');
+            if (!imageCols.length) { grid.appendChild(card); return; }   // square grid: plain order
+            let k = 0;
+            for (let i = 1; i < imageColH.length; i++) if (imageColH[i] < imageColH[k]) k = i;
+            imageCols[k].appendChild(card);
+            imageColH[k] += parseFloat(card.dataset.ratio) + 0.05;
+        }
+
+        // Rebuilds the columns only when the mode (square / column count) actually changed.
+        function ensureImageLayout() {
+            const grid = document.getElementById('image-results');
+            const square = grid.classList.contains('square-ratio');
+            const key = square ? 'square' : imageColumnCount();
+            if (key === imageLayoutKey) return;
+            imageLayoutKey = key;
+
+            const cards = Array.from(grid.querySelectorAll('.image-card'))
+                .sort((a, b) => a.dataset.order - b.dataset.order);
+            grid.textContent = '';
+            imageCols = [];
+            imageColH = [];
+            if (!square) {
+                for (let i = 0; i < key; i++) {
+                    const col = document.createElement('div');
+                    col.className = 'img-col';
+                    grid.appendChild(col);
+                    imageCols.push(col);
+                    imageColH.push(0);
+                }
+            }
+            cards.forEach(placeImageCard);
+        }
+
+        let imageResizeTimer = null;
+        window.addEventListener('resize', () => {
+            clearTimeout(imageResizeTimer);
+            imageResizeTimer = setTimeout(ensureImageLayout, 150);
+        });
 
         async function loadImages(append = false) {
             if (imagesLoading || imagesExhausted) return;
@@ -567,14 +1084,15 @@
                     new Promise((_, reject) => setTimeout(() => reject('timeout after 15s'), 15000))
                 ]);
 
-                document.getElementById('image-spinner').style.display = 'none';
                 imagesLoaded = true;
 
                 const grid = document.getElementById('image-results');
 
                 if (!images || images.length === 0) {
+                    document.getElementById('image-spinner').style.display = 'none';
                     imagesExhausted = true;
                     if (!append) {
+                        imageLayoutKey = null;
                         grid.innerHTML = `<p style="color:#555;font-size:13px;">No images found.</p>`;
                     }
                     imagesLoading = false;
@@ -582,24 +1100,28 @@
                 }
 
                 const startIndex = append ? window.__currentImages.length : 0;
-                const cardsHtml = images.map((img, i) => `
-                    <div class="image-card" onclick="openImagePanel(${startIndex + i})">
-                        <img src="${img.thumbnail_src || img.img_src}" loading="lazy"
-                             onerror="this.closest('.image-card').style.display='none'">
-                        <div class="image-title">${escapeHtml(img.title || '')}</div>
-                    </div>
-                `).join('');
+                window.__currentImages = append ? window.__currentImages.concat(images) : images;
 
-                if (append) {
-                    grid.insertAdjacentHTML('beforeend', cardsHtml);
-                    window.__currentImages = window.__currentImages.concat(images);
-                } else {
-                    grid.innerHTML = cardsHtml;
-                    window.__currentImages = images;
-                }
+                // Measure every thumbnail first (spinner stays up meanwhile), then add the whole
+                // batch at once so nothing already on screen has to move.
+                const sizes = await Promise.all(
+                    images.map(im => preloadThumb(im.thumbnail_src || im.img_src, 6000)));
 
+                if (!append) { grid.textContent = ''; imageLayoutKey = null; }
+                ensureImageLayout();
+                images.forEach((im, i) => {
+                    if (sizes[i].status === 'error') return;
+                    placeImageCard(makeImageCard(im, startIndex + i, sizes[i]));
+                });
+
+                document.getElementById('image-spinner').style.display = 'none';
                 imagePage += 1;
                 imagesLoading = false;
+
+                // If a short batch left the page too short to scroll, fetch the next one.
+                if (document.documentElement.scrollHeight <= window.innerHeight + 600) {
+                    loadImages(true);
+                }
             } catch (err) {
                 document.getElementById('image-spinner').style.display = 'none';
                 imagesLoading = false;
@@ -678,6 +1200,26 @@
             }, 1500);
         }
 
+        // Ten dots, one per page: pages 1-10, then 11-20 once you pass page 10, and so on.
+        function renderPageDots() {
+            const box = document.getElementById('page-indicator');
+            const first = Math.floor((currentPage - 1) / 10) * 10 + 1;
+            let html = '';
+            for (let p = first; p < first + 10; p++) {
+                html += '<button class="page-dot' + (p === currentPage ? ' active' : '') +
+                    '" data-page="' + p + '" aria-label="Page ' + p + '"><span>' + p + '</span></button>';
+            }
+            box.innerHTML = html;
+        }
+
+        document.getElementById('page-indicator').addEventListener('click', (e) => {
+            const dot = e.target.closest('.page-dot');
+            if (!dot) return;
+            const p = parseInt(dot.dataset.page, 10);
+            if (!p || p === currentPage) return;
+            window.__TAURI__.core.invoke('navigate', { url: 'search.html?q=' + encodeURIComponent(query) + '&p=' + p });
+        });
+
         function escapeHtml(str) {
             return String(str)
                 .replace(/&/g, '&amp;')
@@ -720,7 +1262,7 @@
             try {
                 const results = await Promise.race([
                     window.__TAURI__.core.invoke('get_search_results', { query, page: currentPage }),
-                    new Promise((_, reject) => setTimeout(() => reject('timeout after 15s'), 15000))
+                    new Promise((_, reject) => setTimeout(() => reject('timeout after 40s'), 40000))
                 ]);
 
                 document.getElementById('spinner').style.display = 'none';
@@ -749,7 +1291,7 @@
                 }).join('');
 
                 document.getElementById('results').style.display = 'block';
-                document.getElementById('page-indicator').textContent = `Page ${currentPage}`;
+                renderPageDots();
                 document.getElementById('pagination').style.display = 'flex';
                 document.getElementById('prev-btn').disabled = currentPage <= 1;
 

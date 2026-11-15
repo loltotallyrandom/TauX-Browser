@@ -1,0 +1,4 @@
+{
+  "identifier": "delete_bookmark_group",
+  "commands": ["delete_bookmark_group"]
+}

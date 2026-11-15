@@ -1,0 +1,4 @@
+[[permission]]
+identifier = "allow-new-tab"
+description = "Lets web pages open a link in a new tab"
+commands.allow = ["new_tab"]
