@@ -669,7 +669,7 @@ animation:
 
     <div id="header">
         <div id="header-left">
-            <h2 onclick="window.location.href='home.html'" style="cursor:pointer;">TAUX</h2>
+            <h2 onclick="window.location.href='home.html'" style="cursor:pointer;">QUARK</h2>
              <div id="search-bar-wrap" style="display:flex;align-items:center;background:var(--search-box-bg,#1a1a1a);border:1px solid #2a2a2a;
                         border-radius:24px;padding:8px 16px;width:480px;max-width:60vw;
                         transition:border-color 0.2s,box-shadow 0.2s;"
@@ -792,7 +792,7 @@ animation:
         // Delegated listener: every button (Web/Images tabs, prev/next
         // page, AI button, wallpaper/customize menu, image panel
         // controls), each search result title, each image thumbnail, the
-        // image panel's backdrop, and the TAUX logo all play the click
+        // image panel's backdrop, and the QUARK logo all play the click
         // sound. Covers inline onclick="..." elements too - those still
         // bubble to document like any other click.
         document.addEventListener('click', (e) => {
@@ -805,6 +805,13 @@ animation:
         const query = params.get('q') || '';
         let currentPage = parseInt(params.get('p') || '1');
 
+        // Which category (web / images / news / videos) the user is on. It lives in the URL as &t=..., so a new search
+        // typed in the bar stays in the same category instead of jumping back to Web.
+        const VALID_TABS = ['web', 'images', 'news', 'videos'];
+        let currentTab = VALID_TABS.includes(params.get('t')) ? params.get('t') : 'web';
+        let webLoaded = false;
+        const tabParam = () => currentTab === 'web' ? '' : '&t=' + currentTab;
+
         document.title = query ? `Search: ${query}` : 'Search';
 
         const bar = document.getElementById('search-bar');
@@ -812,7 +819,7 @@ animation:
         bar.addEventListener('keydown', e => {
             if (e.key === 'Enter') {
                 const q = bar.value.trim();
-                if (q) window.__TAURI__.core.invoke('navigate', { url: `search.html?q=${encodeURIComponent(q)}` });
+                if (q) window.__TAURI__.core.invoke('navigate', { url: `search.html?q=${encodeURIComponent(q)}${tabParam()}` });
             }
         });
 
@@ -944,6 +951,12 @@ tabLoading(box, 'Loading videos...');
         });
 
         function switchTab(tab) {
+            currentTab = tab;
+            try {
+                const u = new URL(window.location.href);
+                if (tab === 'web') u.searchParams.delete('t'); else u.searchParams.set('t', tab);
+                history.replaceState(history.state, '', u.toString());
+            } catch (e) {}
             document.getElementById('tab-web').classList.toggle('active', tab === 'web');
             document.getElementById('tab-images').classList.toggle('active', tab === 'images');
             document.getElementById('results-list').style.display = tab === 'web' ? 'block' : 'none';
@@ -954,6 +967,11 @@ tabLoading(box, 'Loading videos...');
             document.getElementById('news-results').classList.toggle('hidden', tab !== 'news');
             document.getElementById('video-results').classList.toggle('hidden', tab !== 'videos');
 
+            // Landed straight on another category: the web results were skipped, so fetch them the first time Web is opened.
+            if (tab === 'web' && !webLoaded && query) {
+                tabLoading(document.getElementById('results-list'), 'Searching...');
+                doSearch();
+            }
             if (tab === 'news' && !newsLoaded) loadNews();
             if (tab === 'videos' && !videosLoaded) loadVideos();
             if (tab === 'images' && !imagesLoaded) {
@@ -1259,6 +1277,7 @@ tabLoading(box, 'Loading videos...');
                 return;
             }
 
+            webLoaded = true;
             try {
                 const results = await Promise.race([
                     window.__TAURI__.core.invoke('get_search_results', { query, page: currentPage }),
@@ -1268,6 +1287,7 @@ tabLoading(box, 'Loading videos...');
                 document.getElementById('spinner').style.display = 'none';
 
                 if (!results || results.length === 0) {
+                    document.getElementById('results-list').innerHTML = '';
                     document.getElementById('no-results').style.display = 'block';
                     return;
                 }
@@ -1470,7 +1490,14 @@ tabLoading(box, 'Loading videos...');
             }
         });
 
-        doSearch();
+        if (currentTab === 'web' || !query) {
+            doSearch();
+        } else {
+            // Start directly on Images / News / Videos without waiting for the web search first.
+            document.getElementById('spinner').style.display = 'none';
+            document.getElementById('results').style.display = 'block';
+            switchTab(currentTab);
+        }
     </script>
 </body>
 </html>

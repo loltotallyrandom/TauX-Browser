@@ -326,7 +326,7 @@ document.addEventListener('click', (e) => {
 let __qbHtmlPolicy = null;
 if (window.trustedTypes && window.trustedTypes.createPolicy) {
   try {
-    __qbHtmlPolicy = trustedTypes.createPolicy('taux-chrome', { createHTML: (html) => html });
+    __qbHtmlPolicy = trustedTypes.createPolicy('quark-browser-chrome', { createHTML: (html) => html });
   } catch (e1) {
     try {
       __qbHtmlPolicy = trustedTypes.createPolicy('default', { createHTML: (html) => html });
@@ -732,7 +732,7 @@ if (closeBtn && shortcutModalEl) {
     };
 
   } catch (e) {
-    console.error('[TauX] Find bar / toasts build failed:', e);
+    console.error('[QuarkBrowser] Find bar / toasts build failed:', e);
     try { window.__TAURI__.core.invoke('log_chrome_js_error', { message: String(e && e.stack || e) }); } catch (_) {}
   }
  }
@@ -1536,7 +1536,7 @@ const chrome = document.createElement("div");
   };
 
   } catch (e) {
-    console.error('[TauX] Navbar/shadow-host build failed:', e);
+    console.error('[QuarkBrowser] Navbar/shadow-host build failed:', e);
     try { window.__TAURI__.core.invoke('log_chrome_js_error', { message: String(e && e.stack || e) }); } catch (_) {}
   }
 
@@ -4293,10 +4293,10 @@ const favWrap = document.createElement('span');
           el.appendChild(favWrap);
 
           const textNode = document.createElement('span');
-          textNode.style.cssText = "vertical-align: middle; overflow: hidden !important; text-overflow: ellipsis !important; white-space: nowrap !important; flex-grow: 1 !important; flex-shrink: 1 !important; min-width: 0 !important; text-align: left !important; margin-right: 2px !important;";
-          textNode.className = 'qb-tab-title';
-          textNode.textContent = window.__qbTabNames[t.id] || t.title || t.url;
-          if (!t.pinned) el.appendChild(textNode);
+textNode.style.cssText = "vertical-align: middle; overflow: hidden !important; text-overflow: clip !important; white-space: nowrap !important; flex-grow: 1 !important; flex-shrink: 1 !important; min-width: 0 !important; text-align: left !important; margin-right: 2px !important; -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 20px), transparent) !important; mask-image: linear-gradient(to right, #000 calc(100% - 20px), transparent) !important;";
+textNode.className = 'qb-tab-title';
+textNode.textContent = window.__qbTabNames[t.id] || t.title || t.url;
+if (!t.pinned) el.appendChild(textNode);
 
           el.addEventListener('mouseenter', (e) => {
               if (window.__qbPreview) window.__qbPreview.enter(t, el, e);

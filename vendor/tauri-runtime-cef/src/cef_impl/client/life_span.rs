@@ -133,7 +133,18 @@ wrap_with_args! {
         window_info.windowless_rendering_enabled = 0;
         window_info.shared_texture_enabled = 0;
         window_info.external_begin_frame_enabled = 0;
-      }
+        if let Some(f) = popup_features {
+    if f.width_set != 0 && f.height_set != 0 {
+        window_info.bounds = cef::Rect {
+            x: if f.x_set != 0 { f.x } else { 100 },
+            y: if f.y_set != 0 { f.y } else { 100 },
+            width: f.width,
+            height: f.height,
+        };
+    }
+}
+}
+      eprintln!(">>> POPUP disp={:?} feat={:?} url={:?}", _target_disposition, popup_features.map(|f| (f.width_set, f.width, f.height)), target_url.map(ToString::to_string));
       let url_str = target_url.map(ToString::to_string).unwrap_or_default();
       let response = if let Some(handler) = &self.new_window_handler {
         let Ok(url) = url::Url::parse(&url_str) else { return 1; };

@@ -780,7 +780,7 @@ try { window.__TAURI__.core.invoke('log_chrome_js_error', { message: 'tab_init r
                 let __qbGlobalTrustedPolicy = null;
                 if (window.trustedTypes && window.trustedTypes.createPolicy) {
                     try {
-                        __qbGlobalTrustedPolicy = trustedTypes.createPolicy('taux-global', { createHTML: (html) => html });
+                        __qbGlobalTrustedPolicy = trustedTypes.createPolicy('quark-browser-global', { createHTML: (html) => html });
                     } catch (e1) {
                         try { __qbGlobalTrustedPolicy = trustedTypes.createPolicy('default', { createHTML: (html) => html }); }
                         catch (e2) { __qbGlobalTrustedPolicy = null; }
@@ -1047,7 +1047,7 @@ try { window.__TAURI__.core.invoke('log_chrome_js_error', { message: 'tab_init r
                                 configurable: true
                             });
                             window.__qbCookieBlockApplied = true;
-                            console.warn('[TauXShield] Blocked third-party cookies for', location.href);
+                            console.warn('[QuarkShield] Blocked third-party cookies for', location.href);
                         } catch (e) {
                             window.__qbCookieBlockError = e.message;
                         }
@@ -1919,7 +1919,7 @@ if (window.top === window.self && !window.__qbSnap) {
                     let __qbSidebarPolicy = null;
                     if (window.trustedTypes && window.trustedTypes.createPolicy) {
                         try {
-                            __qbSidebarPolicy = trustedTypes.createPolicy('taux-sidebar', { createHTML: (html) => html });
+                            __qbSidebarPolicy = trustedTypes.createPolicy('quark-browser-sidebar', { createHTML: (html) => html });
                         } catch (e1) {
                             try { __qbSidebarPolicy = trustedTypes.createPolicy('default', { createHTML: (html) => html }); }
                             catch (e2) { __qbSidebarPolicy = null; }
@@ -4513,7 +4513,9 @@ controls.style.cssText = "display: flex; align-items: center; gap: 8px; flex-shr
                             ['Ctrl / Alt + Shift + D', 'Duplicate tab'],
                             ['Alt + 1\u20139', 'Switch to tab N'], ['Alt + \u2193', 'Minimize tab'],
                             ['Alt + \u2191', 'Restore minimized tab'],
-                            ['Ctrl + Shift + PgUp / PgDn', 'Move tab left / right']
+                            ['Ctrl + Shift + PgUp / PgDn', 'Move tab left / right'],
+                            ['Ctrl + Shift + A', 'Tab overview'],
+                            ['Alt + S / Ctrl + Shift + S', 'Tab sets']
                         ] },
                         { name: 'Navigate', items: [
                             ['Alt + \u2190 / \u2192', 'Back / forward'], ['Ctrl + L', 'Focus address bar'],
@@ -4521,11 +4523,11 @@ controls.style.cssText = "display: flex; align-items: center; gap: 8px; flex-shr
                         ] },
                         { name: 'Page', items: [
                             ['Ctrl + F', 'Find in page'], ['Alt + B', 'Bookmark page'],
-                            ['Alt + O', 'Save page offline'], ['Alt + H', 'History sidebar'],
+                            ['Alt + O', 'Save page offline'], ['Ctrl / Alt + H', 'History sidebar'],
                             ['Alt + M', 'System monitor'], ['Alt + D', 'Delete element (picker)']
                         ] },
                         { name: 'View', items: [
-                            ['Ctrl + H', 'Toggle chrome bar'], ['Ctrl + /', 'Show shortcuts'],
+                            ['Alt + C', 'Toggle chrome bar'], ['Ctrl + /', 'Show shortcuts'],
                             ['Ctrl + Shift + I', 'Toggle DevTools']
                         ] }
                     ];
@@ -4822,7 +4824,7 @@ controls.style.cssText = "display: flex; align-items: center; gap: 8px; flex-shr
   } catch (e) {}
 })();
 
-// TauX: in-page replacement for native <select> popups (the native popup fails to show/stays dismissed in CEF).
+// Quark: in-page replacement for native <select> popups (the native popup fails to show/stays dismissed in CEF).
 (function () {
   try {
     if (location.protocol === 'tauri:' || /(^|\.)tauri\.localhost$|^localhost$/.test(location.hostname)) return;

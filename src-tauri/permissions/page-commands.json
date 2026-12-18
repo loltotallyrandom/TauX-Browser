@@ -10,6 +10,8 @@
           "add_to_history",
           "apply_tab_set",
           "blur_minimized_bubbles",
+          "bubble_drag_begin",
+          "bubble_drag_end",
           "bubble_drag_preview",
           "bubble_snapshot",
           "cancel_download",

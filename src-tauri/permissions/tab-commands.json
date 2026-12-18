@@ -215,7 +215,15 @@
           "split_drag_end",
           "split_close_tab",
           "split_tab_menu",
-          "split_wake"
+          "split_wake",
+          "bubble_drag_begin",
+          "bubble_drag_end",
+          "get_thread_stats",
+          "get_net_stats",
+          "net_track_event",
+          "monitor_tab_action",
+          "set_mem_mode",
+          "read_mem_kb"
         ]
       }
     }

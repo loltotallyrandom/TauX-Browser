@@ -44,6 +44,17 @@ async fn bubble_drag_preview(
     cursor_x: Option<f64>,
 ) -> Result<Option<(f64, f64, f64, f64)>, String> {
     let active = *state.active.lock().unwrap();
+    // The Rust drag moves the real bubble; a late preview call from the page would draw a stale outline.
+    if show && !restore && bubble_drag_active_id().is_some() { return Ok(None); }
+    bubble_drag_preview_apply(&app, active, show, restore, x, y, w, h, cursor_x)
+}
+
+fn bubble_drag_preview_apply(
+    app: &tauri::AppHandle, active: u32,
+    show: bool, restore: bool, x: f64, y: f64, w: f64, h: f64,
+    cursor_x: Option<f64>,
+) -> Result<Option<(f64, f64, f64, f64)>, String> {
+    let app = app.clone();
     let Some(av) = app.get_webview(&tab_label(active)) else { return Ok(None) };
     if let Some(cwv) = chrome_wv(&app) {
         let hover = match cursor_x {
@@ -79,6 +90,133 @@ async fn bubble_drag_preview(
         rx / pz, (ry - off) / pz, rw / pz, rh / pz
     )).ok();
     Ok(Some((rx, ry, rw, rh)))
+}
+
+// ---- Rust-driven bubble drag -------------------------------------------
+// The minimized tab's page only signals begin/end; the OS cursor is polled
+// here so a heavy page's main thread never sits in the drag path.
+struct BubbleDragState { id: u32, anchor: (f64, f64), rect: (f64, f64, f64, f64), last: Option<(bool, i32, i32)> }
+static BUBBLE_DRAG: std::sync::Mutex<Option<BubbleDragState>> = std::sync::Mutex::new(None);
+static BUBBLE_DRAG_GEN: AtomicU64 = AtomicU64::new(0);
+
+/// True while this bubble is being dragged by the Rust drag loop. Everything that would hide it, re-place it,
+/// rebuild it or draw its snapshot card must stand down during that time.
+fn bubble_is_dragging(id: u32) -> bool {
+    BUBBLE_DRAG.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|s| s.id == id).unwrap_or(false)
+}
+fn bubble_drag_active_id() -> Option<u32> {
+    BUBBLE_DRAG.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|s| s.id)
+}
+
+fn bubble_drag_tick(app: &tauri::AppHandle) {
+    let (id, anchor, r) = {
+        let st = BUBBLE_DRAG.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(s) = st.as_ref() else { return };
+        (s.id, s.anchor, s.rect)
+    };
+    let Some((cx, cy)) = cursor_window_xy(app) else { return };
+    let restore = cy < chrome_h();
+    // Only push to the webviews when something actually changed.
+    let key = (restore, cx.round() as i32, cy.round() as i32);
+    let prev_restore = {
+        let mut st = BUBBLE_DRAG.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(s) = st.as_mut() else { return };
+        if s.last == Some(key) { return; }
+        let p = s.last.map(|l| l.0);
+        s.last = Some(key);
+        p
+    };
+    let active = *app.state::<TabState>().active.lock().unwrap();
+    let (nx, ny) = (r.0 + (cx - anchor.0), r.1 + (cy - anchor.1));
+    if restore {
+        // Over the tab strip: show the "restore" outline in the active tab.
+        let _ = bubble_drag_preview_apply(app, active, true, true, nx, ny, r.2, r.3, Some(cx));
+        return;
+    }
+    if prev_restore != Some(false) {
+        // Left the tab strip: clear the restore outline and chrome hover.
+        let _ = bubble_drag_preview_apply(app, active, false, false, 0.0, 0.0, 0.0, 0.0, None);
+    }
+    // Move the bubble webview itself, natively. No page JS is involved, so a
+    // heavy page (minimized or active) cannot slow the drag down.
+    let (ww, wh) = cur_window(app)
+        .and_then(|w| {
+            let scale = w.scale_factor().unwrap_or(1.0);
+            w.inner_size().ok().map(|s| s.to_logical::<f64>(scale))
+        })
+        .map(|l| (l.width, l.height))
+        .unwrap_or((nx + r.2, ny + r.3));
+    let (bx, by, bw, bh) = clamp_bubble_rect(nx, ny, r.2, r.3, ww, wh);
+    if let Some(wv) = app.get_webview(&tab_label(id)) {
+        wv.set_bounds(tauri::Rect {
+            position: tauri::Position::Logical(LogicalPosition::new(bx, by)),
+            size: tauri::Size::Logical(LogicalSize::new(bw, bh)),
+        }).ok();
+        force_gtk_bounds(&wv, bx as i32, by as i32, bw as i32, bh as i32);
+    }
+}
+
+#[tauri::command]
+fn bubble_drag_begin(app: tauri::AppHandle, id: u32, x: f64, y: f64, w: f64, h: f64) -> Result<(), String> {
+    let Some(anchor) = cursor_window_xy(&app) else {
+        eprintln!(">>> QUARK_BUBBLE: drag begin could not read the cursor position");
+        return Err("cursor position unavailable".into());
+    };
+    eprintln!(">>> QUARK_BUBBLE: drag begin id={} anchor=({:.0},{:.0})", id, anchor.0, anchor.1);
+    *BUBBLE_DRAG.lock().unwrap_or_else(|e| e.into_inner()) =
+        Some(BubbleDragState { id, anchor, rect: (x, y, w, h), last: None });
+    // Holding the bubble counts as focus: no blur-to-snapshot, no health-check rebuild, no card at the old spot.
+    bubble_focus_stamp().lock().unwrap_or_else(|e| e.into_inner()).insert(id, std::time::Instant::now());
+    bubble_alive_set().lock().unwrap_or_else(|e| e.into_inner()).insert(id);
+    *app.state::<FocusedBubble>().0.lock().unwrap() = Some(id);
+    push_bubble_overlay(&app);
+    let gen = BUBBLE_DRAG_GEN.fetch_add(1, Ordering::SeqCst) + 1;
+    let app2 = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let started = std::time::Instant::now();
+        loop {
+            tokio::time::sleep(std::time::Duration::from_millis(16)).await;
+            if BUBBLE_DRAG_GEN.load(Ordering::SeqCst) != gen { return; }
+            if started.elapsed() > std::time::Duration::from_secs(60) { break; }
+            let app3 = app2.clone();
+            let _ = app2.run_on_main_thread(move || {
+                if BUBBLE_DRAG_GEN.load(Ordering::SeqCst) == gen { bubble_drag_tick(&app3); }
+            });
+        }
+        // Timed out without an end signal: drop the drag and clear the preview.
+        if BUBBLE_DRAG_GEN.load(Ordering::SeqCst) == gen {
+            BUBBLE_DRAG_GEN.fetch_add(1, Ordering::SeqCst);
+            BUBBLE_DRAG.lock().unwrap_or_else(|e| e.into_inner()).take();
+            let app3 = app2.clone();
+            let _ = app2.run_on_main_thread(move || {
+                let active = *app3.state::<TabState>().active.lock().unwrap();
+                let _ = bubble_drag_preview_apply(&app3, active, false, false, 0.0, 0.0, 0.0, 0.0, None);
+                relayout_minimized_bubbles(&app3);
+            });
+        }
+    });
+    Ok(())
+}
+
+#[tauri::command]
+async fn bubble_drag_end(app: tauri::AppHandle) -> Result<(), String> {
+    BUBBLE_DRAG_GEN.fetch_add(1, Ordering::SeqCst);
+    let Some(st) = BUBBLE_DRAG.lock().unwrap_or_else(|e| e.into_inner()).take() else { return Ok(()) };
+    // The drag is over: the startup grace for focus-time blurs no longer applies, so a click-out right after
+    // releasing must send the bubble back to its snapshot immediately.
+    bubble_focus_stamp().lock().unwrap_or_else(|e| e.into_inner()).remove(&st.id);
+    let cur = cursor_window_xy(&app);
+    let active = *app.state::<TabState>().active.lock().unwrap();
+    let _ = bubble_drag_preview_apply(&app, active, false, false, 0.0, 0.0, 0.0, 0.0, None);
+    let Some((cx, cy)) = cur else { return Ok(()) };
+    if cy < chrome_h() {
+        drop_minimized_tab(app.clone(), st.id, Some(cx)).await
+    } else {
+        move_minimized_bubble(
+            app.clone(), app.state::<MinimizedTabs>(), st.id,
+            st.rect.0 + (cx - st.anchor.0), st.rect.1 + (cy - st.anchor.1), true,
+        ).await
+    }
 }
 
 #[tauri::command]
@@ -148,14 +286,33 @@ fn show_tab_context_menu(
     #[cfg(not(webkit))]
     {
         let use_native = std::env::var_os("QB_NATIVE_TAB_MENU").is_some();
-        if let Some(tab_wv) = app.get_webview(&tab_label(active)).filter(|_| !use_native) {
+        // The menu is drawn inside a tab's page. In a split that must be the pane under the pointer, with the position
+        // shifted by where that pane starts, and the other pane must not keep a menu from earlier.
+        let (menu_tab, pane_dx, pane_dy) = {
+            let mut r = (active, 0.0f64, 0.0f64);
+            if let (Some(sp), Some(full)) = (split_active(&app).filter(|s| s.win == tab_win(&app, active)), full_tab_rect(&app)) {
+                let hit = [sp.first, sp.second].into_iter().find(|&p| {
+                    let q = split_pane_rect(&sp, p, full);
+                    x >= q.0 && x < q.0 + q.2 && y >= q.1 && y < q.1 + q.3
+                }).unwrap_or(active);
+                let q = split_pane_rect(&sp, hit, full);
+                r = (hit, q.0 - full.0, q.1 - full.1);
+                let other = if hit == sp.first { sp.second } else { sp.first };
+                if let Some(ow) = app.get_webview(&tab_label(other)) {
+                    ow.eval("window.__qbHideTabContextMenu && window.__qbHideTabContextMenu();").ok();
+                }
+            }
+            r
+        };
+        let (x, y) = (x - pane_dx, y - pane_dy);
+        if let Some(tab_wv) = app.get_webview(&tab_label(menu_tab)).filter(|_| !use_native) {
             let avoid = if is_minimized {
                 let hidden = app.try_state::<ChromeVisibility>()
                     .map(|c| c.manually_hidden.load(Ordering::SeqCst) || c.fullscreen_active.load(Ordering::SeqCst))
                     .unwrap_or(false);
                 let off = if hidden { 0.0 } else { CHROME_WEBVIEW_HEIGHT };
                 compute_bubble_rects(&app).into_iter().find(|(bid, ..)| *bid == id)
-                    .map(|(_, bx, by, bw, bh)| format!("{{\"x\":{},\"y\":{},\"w\":{},\"h\":{}}}", bx, by - off, bw, bh))
+                    .map(|(_, bx, by, bw, bh)| format!("{{\"x\":{},\"y\":{},\"w\":{},\"h\":{}}}", bx - pane_dx, by - off - pane_dy, bw, bh))
                     .unwrap_or_else(|| "null".to_string())
             } else { "null".to_string() };
             let split_peer = split_partner(id).map(|p| p.to_string()).unwrap_or_else(|| "null".to_string());
@@ -172,7 +329,7 @@ fn show_tab_context_menu(
     let app2 = app.clone();
     let _ = app.run_on_main_thread(move || {
         if let Err(e) = show_native_tab_menu(&app2, id, x, y, is_active, is_minimized, muted, suspended, pinned, audio) {
-            dlog!(">>> TABCTX native menu failed: {e}");
+            eprintln!(">>> TABCTX native menu failed: {e}");
         }
     });
     Ok(())
@@ -424,6 +581,8 @@ async fn get_system_stats(
 
     let mut cpu_percent = 0f32;
     let mut mem_used_kb = 0u64;
+    let mut mem_rss_total_kb = 0u64;
+    let mut mem_uss_total_kb = 0u64;
     let mut read_bytes = 0u64;
     let mut written_bytes = 0u64;
     let mut swap_kb_total = 0u64;
@@ -447,7 +606,7 @@ async fn get_system_stats(
             .filter(|p| *p != main_pid.as_u32() && is_process_leader(*p) && is_web_process_pid(*p)).collect()
     } else { Default::default() };
     for p in &shared_pids { live_tab_pids.insert(*p); }
-    let mut buckets: std::collections::BTreeMap<u8, (&'static str, u32, f32, u64)> = Default::default();
+    let mut buckets: std::collections::BTreeMap<u8, (&'static str, u32, f32, u64, u64, u64)> = Default::default();
 
     let mut cpu_of: std::collections::HashMap<u32, f32> = std::collections::HashMap::new();
     for pid in &browser_pids {
@@ -456,9 +615,11 @@ async fn get_system_stats(
         if !is_process_leader(pid_u32) { continue; }
         cpu_of.insert(pid_u32, proc_cpu_percent(pid_u32));
         if let Some(proc_) = sys.process(*pid) {
-            let pss_kb = read_pss_kb(pid_u32).unwrap_or(proc_.memory() / 1024);
+            let (pss_kb, rss_kb, uss_kb) = read_mem_all(pid_u32).unwrap_or_else(|| { let k = proc_.memory() / 1024; (k, k, k) });
             cpu_percent += cpu_of.get(&pid_u32).copied().unwrap_or(0.0);
             mem_used_kb += pss_kb;
+            mem_rss_total_kb += rss_kb;
+            mem_uss_total_kb += uss_kb;
             swap_kb_total += proc_vm_swap_kb(pid_u32).unwrap_or(0);
             if !live_tab_pids.contains(&pid_u32) {
                 let name = proc_.name();
@@ -477,10 +638,12 @@ async fn get_system_stats(
                 } else {
                     (6, "Other")
                 };
-                let e = buckets.entry(order).or_insert((label, 0, 0.0, 0));
+                let e = buckets.entry(order).or_insert((label, 0, 0.0, 0, 0, 0));
                 e.1 += 1;
                 e.2 += cpu_of.get(&pid_u32).copied().unwrap_or(0.0);
                 e.3 += pss_kb;
+                e.4 += rss_kb;
+                e.5 += uss_kb;
             }
             let du = proc_.disk_usage();
             read_bytes += du.read_bytes;
@@ -488,6 +651,8 @@ async fn get_system_stats(
         }
     }
     let mem_used_mb = mem_used_kb / 1024;
+    let mem_used_rss_mb = mem_rss_total_kb / 1024;
+    let mem_used_uss_mb = mem_uss_total_kb / 1024;
 
     let num_cores = sys.cpus().len().max(1) as f32;
     let cpu_percent = cpu_percent / num_cores;
@@ -498,10 +663,6 @@ async fn get_system_stats(
     
 
     let active_ids = all_active_ids(&app);
-    for t in tab_state.tabs.lock().unwrap_or_else(|e| e.into_inner()).iter() {
-        dlog!(">>> MON_DEBUG tab={} suspended={} pid={:?} mem_kb={:?}",
-            t.id, t.suspended, t.pid, t.pid.and_then(read_pss_kb));
-    }
     // Single shared renderer: every live tab reports that renderer's pid, so the monitor's "Group by renderer"
     // shows one header row with the real numbers (it takes the max across the group, not the sum).
     let shared_report_pid: Option<u32> = shared_pids.iter().copied()
@@ -509,12 +670,12 @@ async fn get_system_stats(
     let tabs: Vec<TabStat> = tab_state.tabs.lock().unwrap_or_else(|e| e.into_inner()).iter().map(|t| {
         let live = !t.suspended;
         let eff_pid: Option<u32> = if live { t.pid.or(shared_report_pid) } else { t.pid };
-        let (cpu_percent, mem_mb) = match (live, eff_pid) {
-            (true, Some(pid)) => (
-                cpu_of.get(&pid).copied().unwrap_or_else(|| proc_cpu_percent(pid)) / num_cores,
-                read_pss_kb(pid).map(|kb| kb / 1024).unwrap_or(0),
-            ),
-            _ => (0.0, 0),
+        let (cpu_percent, mem_mb, mem_rss_mb, mem_uss_mb) = match (live, eff_pid) {
+            (true, Some(pid)) => {
+                let (p, r, u) = read_mem_all(pid).unwrap_or((0, 0, 0));
+                (cpu_of.get(&pid).copied().unwrap_or_else(|| proc_cpu_percent(pid)) / num_cores, p / 1024, r / 1024, u / 1024)
+            }
+            _ => (0.0, 0, 0, 0),
         };
         let (tab_disk_read_kbps, tab_disk_write_kbps) = match (live, eff_pid) {
             (true, Some(pid)) => sys.process(Pid::from_u32(pid))
@@ -541,6 +702,8 @@ async fn get_system_stats(
             hard_frozen: is_hard_frozen(t.id),
             cpu_percent,
             mem_mb,
+            mem_rss_mb,
+            mem_uss_mb,
             disk_read_kbps: tab_disk_read_kbps,
             disk_write_kbps: tab_disk_write_kbps,swap_mb: match (live, eff_pid) {
                 (true, Some(pid)) => proc_vm_swap_kb(pid).map(|kb| kb / 1024).unwrap_or(0),
@@ -553,7 +716,7 @@ async fn get_system_stats(
         if shared_report_pid.is_none() && !t.suspended && t.pid.is_some() && tab_is_remote(&t.url) && !is_hard_frozen(t.id)
             && t.mem_mb < SUSPICIOUS_REMOTE_PSS_KB / 1024 && repair_allowed(t.id)
         {
-            dlog!(">>> TAUX_PID_RECHECK tab={} looks mismatched ({} MB for a web page), re-checking", t.id, t.mem_mb);
+            eprintln!(">>> QUARK_PID_RECHECK tab={} looks mismatched ({} MB for a web page), re-checking", t.id, t.mem_mb);
             schedule_pid_recheck(&app, t.id);
         }
     }
@@ -564,7 +727,7 @@ async fn get_system_stats(
             .min_by_key(|t| t.mem_mb)
         {
             if repair_allowed(t.id) {
-                dlog!(">>> TAUX_PID_RECHECK tab={} re-checking: a large web process has no tab", t.id);
+                eprintln!(">>> QUARK_PID_RECHECK tab={} re-checking: a large web process has no tab", t.id);
                 schedule_pid_recheck(&app, t.id);
             }
         }
@@ -576,16 +739,22 @@ async fn get_system_stats(
     let tabs_cpu: f32 = uniq.iter().map(|t| t.cpu_percent).sum();
     let tabs_mem: u64 = uniq.iter().map(|t| t.mem_mb).sum();
     let other_cpu_percent = (cpu_percent - tabs_cpu).max(0.0);
+    let tabs_mem_rss: u64 = uniq.iter().map(|t| t.mem_rss_mb).sum();
+    let tabs_mem_uss: u64 = uniq.iter().map(|t| t.mem_uss_mb).sum();
     let other_mem_mb = mem_used_mb.saturating_sub(tabs_mem);
+    let other_mem_rss_mb = mem_used_rss_mb.saturating_sub(tabs_mem_rss);
+    let other_mem_uss_mb = mem_used_uss_mb.saturating_sub(tabs_mem_uss);
     let other_disk_read_kbps = (disk_read_kbps - uniq.iter().map(|t| t.disk_read_kbps).sum::<f64>()).max(0.0);
     let other_disk_write_kbps = (disk_write_kbps - uniq.iter().map(|t| t.disk_write_kbps).sum::<f64>()).max(0.0);
 
     let other_breakdown: Vec<OtherStat> = buckets.into_values()
-        .map(|(label, count, cpu, kb)| OtherStat {
+        .map(|(label, count, cpu, kb, rss_kb, uss_kb)| OtherStat {
             label: label.to_string(),
             count,
             cpu_percent: cpu / num_cores,
             mem_mb: kb / 1024,
+            mem_rss_mb: rss_kb / 1024,
+            mem_uss_mb: uss_kb / 1024,
         })
         .collect();
 
@@ -598,8 +767,185 @@ let other_swap_mb = (swap_kb_total / 1024).saturating_sub(tabs_swap);
     let main_pid = std::process::id();
     let main_rss_mb = read_self_rss_mb();
     let main_pss_mb = (read_pss_kb(main_pid).unwrap_or(0) / 1024) as u64;
-    Ok(SystemStats { cpu_percent, mem_used_mb, mem_total_mb, disk_read_kbps, disk_write_kbps, gpu_percent, gpu_name, tabs, other_cpu_percent, other_mem_mb, other_disk_read_kbps, other_disk_write_kbps, other_breakdown, other_swap_mb, main_pid, main_rss_mb, main_pss_mb,
+    Ok(SystemStats { cpu_percent, mem_used_mb, mem_used_rss_mb, mem_used_uss_mb, other_mem_rss_mb, other_mem_uss_mb, mem_total_mb, disk_read_kbps, disk_write_kbps, gpu_percent, gpu_name, tabs, other_cpu_percent, other_mem_mb, other_disk_read_kbps, other_disk_write_kbps, other_breakdown, other_swap_mb, main_pid, main_rss_mb, main_pss_mb,
         tabs_cgroup_mb: cg.map(|c| c.0), tabs_cgroup_max_mb: cg.and_then(|c| c.1), tabs_cgroup_swap_mb: cg.map(|c| c.2) })
+}
+
+// All three memory figures for one process, in KB: (PSS, RSS, USS). The monitor graphs keep a history for each,
+// so switching between them never starts a graph over.
+// PSS: shared pages split between the processes that use them. RSS: everything resident, shared pages counted in
+// full (VmRSS, what ps shows). USS: only pages private to the process (Private_Clean + Private_Dirty).
+// smaps_rollup is refused for sandboxed renderers, so there PSS and USS both fall back to RssAnon + RssShmem.
+fn read_mem_all(pid: u32) -> Option<(u64, u64, u64)> {
+    let kb_of = |r: &str| r.trim().trim_end_matches("kB").trim().parse::<u64>().ok();
+    let (mut pss_total, mut pss_anon, mut pss_shmem, mut priv_dirty, mut smaps_rss) =
+        (None::<u64>, None::<u64>, None::<u64>, None::<u64>, None::<u64>);
+    if let Ok(c) = std::fs::read_to_string(format!("/proc/{}/smaps_rollup", pid)) {
+        for l in c.lines() {
+            if let Some(r) = l.strip_prefix("Pss:") { pss_total = kb_of(r); }
+            else if let Some(r) = l.strip_prefix("Pss_Anon:") { pss_anon = kb_of(r); }
+            else if let Some(r) = l.strip_prefix("Pss_Shmem:") { pss_shmem = kb_of(r); }
+            else if let Some(r) = l.strip_prefix("Private_Dirty:") { priv_dirty = kb_of(r); }
+            else if let Some(r) = l.strip_prefix("Rss:") { smaps_rss = kb_of(r); }
+        }
+    }
+    let (mut vm_rss, mut anon, mut shm) = (None::<u64>, 0u64, 0u64);
+    if let Ok(c) = std::fs::read_to_string(format!("/proc/{}/status", pid)) {
+        for l in c.lines() {
+            if let Some(r) = l.strip_prefix("VmRSS:") { vm_rss = kb_of(r); }
+            else if let Some(r) = l.strip_prefix("RssAnon:") { anon = kb_of(r).unwrap_or(0); }
+            else if let Some(r) = l.strip_prefix("RssShmem:") { shm = kb_of(r).unwrap_or(0); }
+        }
+    }
+    let own = if anon + shm > 0 { Some(anon + shm) } else { None };
+    let pss_own = if pss_anon.is_some() || pss_shmem.is_some() {
+        Some(pss_anon.unwrap_or(0) + pss_shmem.unwrap_or(0))
+    } else {
+        None
+    };
+    let pss = pss_own.or(own).or(pss_total)?;
+    let rss = vm_rss.or(smaps_rss).unwrap_or(pss);
+    let uss = priv_dirty.or(own).unwrap_or(pss);
+    Some((pss, rss, uss))
+}
+// ---- System-wide network throughput (from /proc/net/dev) ----
+#[derive(serde::Serialize)]
+struct TabNet { id: u32, down_kbps: f64, up_kbps: f64 }
+#[derive(serde::Serialize)]
+struct NetStats { down_kbps: f64, up_kbps: f64, tabs: Vec<TabNet> }
+
+static NET_LAST: std::sync::Mutex<Option<(std::time::Instant, u64, u64)>> = std::sync::Mutex::new(None);
+
+// ---- Per-tab network bytes, counted from the DevTools Network events each tab's observer already receives ----
+// tab id -> (bytes downloaded, bytes uploaded) since the tab opened.
+static NET_TAB: std::sync::Mutex<Option<std::collections::HashMap<u32, (u64, u64)>>> = std::sync::Mutex::new(None);
+// "tab:requestId" -> body bytes already counted for that request (reconciled when the request finishes).
+static NET_REQ: std::sync::Mutex<Option<std::collections::HashMap<String, u64>>> = std::sync::Mutex::new(None);
+// Previous sample for the rate calculation.
+static NET_TAB_LAST: std::sync::Mutex<Option<(std::time::Instant, std::collections::HashMap<u32, (u64, u64)>)>> = std::sync::Mutex::new(None);
+
+#[allow(dead_code)]
+fn net_tab_add(id: u32, down: u64, up: u64) {
+    if down == 0 && up == 0 { return; }
+    let mut g = NET_TAB.lock().unwrap_or_else(|e| e.into_inner());
+    let e = g.get_or_insert_with(Default::default).entry(id).or_insert((0, 0));
+    e.0 += down;
+    e.1 += up;
+}
+
+// Called from the per-tab DevTools observer for every event. Download = bytes on the wire for responses
+// (header bytes are added when the request finishes), upload = request line, headers and body (estimated from
+// what DevTools reports), plus WebSocket frames both ways.
+#[allow(dead_code)]
+fn net_track_event(id: u32, method: &str, params: &[u8]) {
+    if !matches!(method,
+        "Network.dataReceived" | "Network.loadingFinished" | "Network.loadingFailed" | "Network.requestWillBeSent"
+        | "Network.webSocketFrameReceived" | "Network.webSocketFrameSent") { return; }
+    let Ok(v) = serde_json::from_slice::<serde_json::Value>(params) else { return };
+    let key = format!("{}:{}", id, v["requestId"].as_str().unwrap_or(""));
+    match method {
+        "Network.dataReceived" => {
+            let enc = v["encodedDataLength"].as_u64().unwrap_or(0);
+            let len = if enc > 0 { enc } else { v["dataLength"].as_u64().unwrap_or(0) };
+            {
+                let mut g = NET_REQ.lock().unwrap_or_else(|e| e.into_inner());
+                let m = g.get_or_insert_with(Default::default);
+                if m.len() > 20_000 { m.clear(); }
+                *m.entry(key).or_insert(0) += len;
+            }
+            net_tab_add(id, len, 0);
+        }
+        "Network.loadingFinished" => {
+            let total = v["encodedDataLength"].as_u64().unwrap_or(0);
+            let seen = NET_REQ.lock().unwrap_or_else(|e| e.into_inner()).as_mut().and_then(|m| m.remove(&key)).unwrap_or(0);
+            net_tab_add(id, total.saturating_sub(seen), 0);
+        }
+        "Network.loadingFailed" => {
+            if let Some(m) = NET_REQ.lock().unwrap_or_else(|e| e.into_inner()).as_mut() { m.remove(&key); }
+        }
+        "Network.requestWillBeSent" => {
+            let r = &v["request"];
+            let mut n = (r["method"].as_str().map(|s| s.len()).unwrap_or(3) + r["url"].as_str().map(|s| s.len()).unwrap_or(0) + 12) as u64;
+            if let Some(h) = r["headers"].as_object() {
+                for (k, val) in h { n += (k.len() + val.as_str().map(|s| s.len()).unwrap_or(0) + 4) as u64; }
+            }
+            n += r["postData"].as_str().map(|s| s.len()).unwrap_or(0) as u64;
+            net_tab_add(id, 0, n);
+        }
+        "Network.webSocketFrameReceived" => {
+            net_tab_add(id, v["response"]["payloadData"].as_str().map(|s| s.len()).unwrap_or(0) as u64, 0);
+        }
+        "Network.webSocketFrameSent" => {
+            net_tab_add(id, 0, v["response"]["payloadData"].as_str().map(|s| s.len()).unwrap_or(0) as u64);
+        }
+        _ => {}
+    }
+}
+
+fn read_net_totals() -> Option<(u64, u64)> {
+    let s = std::fs::read_to_string("/proc/net/dev").ok()?;
+    let (mut rx, mut tx) = (0u64, 0u64);
+    for line in s.lines().skip(2) {
+        let Some((name, rest)) = line.split_once(':') else { continue };
+        let name = name.trim();
+        if name == "lo" || name.starts_with("veth") || name.starts_with("docker") || name.starts_with("br-") { continue; }
+        let f: Vec<&str> = rest.split_whitespace().collect();
+        if f.len() < 9 { continue; }
+        rx += f[0].parse::<u64>().unwrap_or(0);
+        tx += f[8].parse::<u64>().unwrap_or(0);
+    }
+    Some((rx, tx))
+}
+
+#[tauri::command]
+fn get_net_stats(tab_state: State<'_, TabState>) -> Result<NetStats, String> {
+    let (rx, tx) = read_net_totals().ok_or("cannot read /proc/net/dev")?;
+    let now = std::time::Instant::now();
+
+    // Per-tab rates: counters of tabs that no longer exist are dropped, the rest become KB/s since the last call.
+    let live: std::collections::HashSet<u32> = tab_state.tabs.lock().unwrap_or_else(|e| e.into_inner()).iter().map(|t| t.id).collect();
+    let cur: std::collections::HashMap<u32, (u64, u64)> = {
+        let mut g = NET_TAB.lock().unwrap_or_else(|e| e.into_inner());
+        let m = g.get_or_insert_with(Default::default);
+        m.retain(|id, _| live.contains(id));
+        m.clone()
+    };
+    let prev_tabs = NET_TAB_LAST.lock().unwrap_or_else(|e| e.into_inner()).replace((now, cur.clone()));
+    let tabs: Vec<TabNet> = match prev_tabs {
+        Some((t, prev)) => {
+            let secs = now.duration_since(t).as_secs_f64().max(0.1);
+            live.iter().map(|id| {
+                let (d, u) = cur.get(id).copied().unwrap_or((0, 0));
+                let (pd, pu) = prev.get(id).copied().unwrap_or((d, u));
+                TabNet { id: *id, down_kbps: (d.saturating_sub(pd) as f64 / 1024.0) / secs, up_kbps: (u.saturating_sub(pu) as f64 / 1024.0) / secs }
+            }).collect()
+        }
+        None => live.iter().map(|id| TabNet { id: *id, down_kbps: 0.0, up_kbps: 0.0 }).collect(),
+    };
+
+    let mut last = NET_LAST.lock().unwrap_or_else(|e| e.into_inner());
+    let prev = last.replace((now, rx, tx));
+    Ok(match prev {
+        Some((t, prx, ptx)) => {
+            let secs = now.duration_since(t).as_secs_f64().max(0.1);
+            NetStats {
+                tabs,
+                down_kbps: (rx.saturating_sub(prx) as f64 / 1024.0) / secs,
+                up_kbps: (tx.saturating_sub(ptx) as f64 / 1024.0) / secs,
+            }
+        }
+        None => NetStats { down_kbps: 0.0, up_kbps: 0.0, tabs },
+    })
+}
+
+// Same actions as the native monitor menu (hardfreeze, softfreeze, suspend, end), called from the page's own menu.
+#[tauri::command]
+fn monitor_tab_action(app: tauri::AppHandle, action: String, id: u32) -> Result<(), String> {
+    if !matches!(action.as_str(), "hardfreeze" | "softfreeze" | "suspend" | "end") {
+        return Err(format!("unknown action '{}'", action));
+    }
+    handle_monitor_menu_action(app, action, id);
+    Ok(())
 }
 
 #[tauri::command]
@@ -654,7 +1000,7 @@ fn show_monitor_tab_menu(
             menu.popup(window)
         };
         if let Err(e) = build() {
-            dlog!(">>> MONCTX native menu failed: {e}");
+            eprintln!(">>> MONCTX native menu failed: {e}");
         }
     });
     Ok(())
@@ -663,16 +1009,122 @@ fn show_monitor_tab_menu(
 #[tauri::command]
 fn chrome_heartbeat(webview: tauri::Webview) {
     if webview.label() == "chrome" {
-        if BAR_BEAT_MS.swap(now_ms(), Ordering::SeqCst) == 0 { dlog!(">>> TAUX_BAR: first heartbeat received"); }
+        if BAR_BEAT_MS.swap(now_ms(), Ordering::SeqCst) == 0 { eprintln!(">>> QUARK_BAR: first heartbeat received"); }
     }
+}
+
+static MONITOR_HIDDEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static MONITOR_TOGGLE_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+// Bumped on every toggle. A delayed refocus from an earlier "show" checks it, so it can never fire after the
+// monitor was hidden again (set_focus on a hidden window presents it, which looked like "hide does nothing").
+static MONITOR_FOCUS_GEN: AtomicU64 = AtomicU64::new(0);
+static MONITOR_WIN_GEN: AtomicU64 = AtomicU64::new(0);
+
+// Tauri's set_focus() focuses the native window, but CEF can still have its browser unfocused, in which case no key
+// event ever reaches the page or the key hook. Ask the browser host directly.
+#[cfg(not(webkit))]
+fn qb_cef_focus(wv: &tauri::Webview) {
+    use tauri_runtime_cef::cef::{ImplBrowser, ImplBrowserHost};
+    use tauri_runtime_cef::WebviewCefExt;
+    let _ = wv.with_cef_webview(move |w| {
+        if let Some(h) = w.browser().host() {
+            h.set_focus(1);
+        }
+    });
+}
+
+fn qb_cef_refocus(wv: &tauri::Webview) {
+    #[cfg(not(webkit))]
+    {
+        use tauri_runtime_cef::cef::{ImplBrowser, ImplBrowserHost};
+        use tauri_runtime_cef::WebviewCefExt;
+        let _ = wv.with_cef_webview(move |w| {
+            if let Some(h) = w.browser().host() {
+                h.set_focus(0);
+                h.set_focus(1);
+            }
+        });
+    }
+    #[cfg(webkit)]
+    {
+        let _ = wv;
+    }
+}
+
+fn qb_is_secondary_webview(app: &tauri::AppHandle, label: &str) -> bool {
+    if label == "system-monitor" { return true; }
+    if let Some(n) = label.strip_prefix("chrome-").and_then(|s| s.parse::<u32>().ok()) {
+        return n != 0;
+    }
+    if let Some(id) = label.strip_prefix("tab-").and_then(|s| s.parse::<u32>().ok()) {
+        return tab_win(app, id) != 0;
+    }
+    false
+}
+
+fn monitor_recently_active(app: &tauri::AppHandle) -> bool {
+    !MONITOR_HIDDEN.load(Ordering::SeqCst)
+        && app.get_webview_window("system-monitor").is_some()
+        && now_ms().saturating_sub(MONITOR_OPENED_MS.load(Ordering::SeqCst)) < 2_000
+}
+
+fn qb_focus_monitor_soon(app: &tauri::AppHandle) {
+    let gen = MONITOR_FOCUS_GEN.fetch_add(1, Ordering::SeqCst) + 1;
+    let a = app.clone();
+    tauri::async_runtime::spawn(async move {
+        for delay in [150u64, 450, 900] {
+            tokio::time::sleep(std::time::Duration::from_millis(delay)).await;
+            if MONITOR_FOCUS_GEN.load(Ordering::SeqCst) != gen || MONITOR_HIDDEN.load(Ordering::SeqCst) { return; }
+            let a2 = a.clone();
+            let _ = a.run_on_main_thread(move || {
+                if MONITOR_FOCUS_GEN.load(Ordering::SeqCst) != gen || MONITOR_HIDDEN.load(Ordering::SeqCst) { return; }
+                if let Some(w) = a2.get_webview_window("system-monitor") {
+                    if !w.is_focused().unwrap_or(false) { let _ = w.set_focus(); }
+                }
+                if let Some(wv) = a2.get_webview("system-monitor") { qb_cef_focus(&wv); }
+            });
+        }
+    });
 }
 
 #[tauri::command]
 fn open_system_monitor_window(app: tauri::AppHandle) -> Result<(), String> {
+    eprintln!(">>> MONITOR: toggle called (window exists={}, hidden_flag={}, ms since last toggle={})",
+        app.get_webview_window("system-monitor").is_some(),
+        MONITOR_HIDDEN.load(Ordering::SeqCst),
+        now_ms().saturating_sub(MONITOR_TOGGLE_MS.load(Ordering::SeqCst)));
+    let now = now_ms();
+    if now.saturating_sub(MONITOR_TOGGLE_MS.load(Ordering::SeqCst)) < 300 { return Ok(()); }
+    MONITOR_TOGGLE_MS.store(now, Ordering::SeqCst);
+
     if let Some(existing) = app.get_webview_window("system-monitor") {
-        let _ = existing.set_focus();
+        let minimized = MONITOR_HIDDEN.load(Ordering::SeqCst) || existing.is_minimized().unwrap_or(false);
+        if !minimized {
+            eprintln!(">>> MONITOR: minimize");
+            MONITOR_FOCUS_GEN.fetch_add(1, Ordering::SeqCst);
+            MONITOR_HIDDEN.store(true, Ordering::SeqCst);
+            let r = existing.minimize();
+            eprintln!(">>> MONITOR: minimize() -> {:?}", r);
+        } else {
+            eprintln!(">>> MONITOR: restore");
+            MONITOR_HIDDEN.store(false, Ordering::SeqCst);
+            MONITOR_OPENED_MS.store(now_ms(), Ordering::SeqCst);
+            let r = existing.unminimize();
+            let _ = existing.show();
+            eprintln!(">>> MONITOR: unminimize() -> {:?}", r);
+            let app_u = app.clone();
+            let _ = app.run_on_main_thread(move || {
+                if let Some(wv) = app_u.get_webview("system-monitor") { qb_cef_unhide(&wv); }
+            });
+            let _ = existing.set_focus();
+            qb_focus_monitor_soon(&app);
+        }
         return Ok(());
     }
+    eprintln!(">>> MONITOR: create");
+    MONITOR_HIDDEN.store(false, Ordering::SeqCst);
+    let my_gen = MONITOR_WIN_GEN.fetch_add(1, Ordering::SeqCst) + 1;
 
     #[cfg(webkit)]
     let (main_pid, pids_before, excluded_pids) = {
@@ -725,24 +1177,49 @@ fn open_system_monitor_window(app: tauri::AppHandle) -> Result<(), String> {
                 let Some(win) = app_probe.get_webview_window("system-monitor") else { return };
                 if let Some(pid) = probe_monitor_renderer_pid(&win) {
                     if app_probe.get_webview_window("system-monitor").is_some() {
-                        dlog!(">>> TAUX_MONITOR_PID: system monitor renderer is pid {}", pid);
-                        if Some(pid) == bar_pid() { dlog!(">>> TAUX_MONITOR_PID: WARNING monitor shares the tab bar's renderer"); }
+                        eprintln!(">>> QUARK_MONITOR_PID: system monitor renderer is pid {}", pid);
+                        if Some(pid) == bar_pid() { eprintln!(">>> QUARK_MONITOR_PID: WARNING monitor shares the tab bar's renderer"); }
                         *app_probe.state::<SysMonitorState>().system_monitor_pid.lock().unwrap() = Some(pid);
                     }
                     return;
                 }
                 std::thread::sleep(std::time::Duration::from_millis(800));
             }
-            dlog!(">>> TAUX_MONITOR_PID: could not identify the monitor's renderer; 'Exclude monitor' will have no effect");
+            eprintln!(">>> QUARK_MONITOR_PID: could not identify the monitor's renderer; 'Exclude monitor' will have no effect");
         });
     }
 
     if let Some(win) = app.get_webview_window("system-monitor") {
         let _ = win.show();
-        let _ = win.set_focus();
+        qb_focus_monitor_soon(&app);
         let app_for_close = app.clone();
         win.on_window_event(move |event| {
+            if let tauri::WindowEvent::Focused(true) = event {
+                eprintln!(">>> MONITOR: native Focused(true)");
+                MONITOR_HIDDEN.store(false, Ordering::SeqCst);
+                MONITOR_OPENED_MS.store(now_ms(), Ordering::SeqCst);
+                let gen = MONITOR_FOCUS_GEN.load(Ordering::SeqCst);
+                let a = app_for_close.clone();
+                tauri::async_runtime::spawn(async move {
+                    tokio::time::sleep(std::time::Duration::from_millis(80)).await;
+                    if MONITOR_FOCUS_GEN.load(Ordering::SeqCst) != gen { return; }
+                    let a2 = a.clone();
+                    let _ = a.run_on_main_thread(move || {
+                        if MONITOR_FOCUS_GEN.load(Ordering::SeqCst) != gen { return; }
+                        if let Some(wv) = a2.get_webview("system-monitor") {
+                            qb_cef_unhide(&wv);
+                            qb_cef_refocus(&wv);
+                        }
+                    });
+                });
+            }
             if let tauri::WindowEvent::Destroyed = event {
+                if MONITOR_WIN_GEN.load(Ordering::SeqCst) != my_gen {
+                    eprintln!(">>> MONITOR: destroyed (stale window, ignored)");
+                    return;
+                }
+                eprintln!(">>> MONITOR: destroyed");
+                MONITOR_HIDDEN.store(false, Ordering::SeqCst);
                 let sys_monitor_state = app_for_close.state::<SysMonitorState>();
                 *sys_monitor_state.system_monitor_pid.lock().unwrap() = None;
             }
@@ -844,7 +1321,7 @@ fn get_current_monitor_bounds(app: tauri::AppHandle, window: tauri::Window) -> R
                 if let Ok(bounds) = rx.recv_timeout(std::time::Duration::from_millis(250)) {
                     return Ok(bounds);
                 }
-                dlog!(
+                eprintln!(
                     "[get_current_monitor_bounds] GDK workarea query timed out/failed, falling back to raw monitor size"
                 );
             }
@@ -860,44 +1337,6 @@ fn get_current_monitor_bounds(app: tauri::AppHandle, window: tauri::Window) -> R
     Ok((pos.x, pos.y, size.width as i32, size.height as i32))
 }
 
-#[cfg(webkit)]
-#[tauri::command]
-fn toggle_maximize_native(app: tauri::AppHandle) -> Result<bool, String> {
-    use gtk::prelude::*;
-    use webkit2gtk::glib::Cast;
-
-    let Some(wv) = chrome_wv(&app) else {
-        return Err("toggle_maximize_native: chrome webview not found".into());
-    };
-
-    let (tx, rx) = std::sync::mpsc::channel();
-    let posted = wv.with_webview(move |platform_webview| {
-        let widget = platform_webview.inner();
-        let result = (|| -> Option<bool> {
-            let toplevel = widget.toplevel()?;
-            let window = toplevel.downcast::<gtk::Window>().ok()?;
-            let now_maximized = if window.is_maximized() {
-                window.unmaximize();
-                false
-            } else {
-                window.maximize();
-                true
-            };
-            Some(now_maximized)
-        })();
-        let _ = tx.send(result);
-    });
-
-    if posted.is_err() {
-        return Err("toggle_maximize_native: with_webview call failed to post".into());
-    }
-
-    match rx.recv_timeout(std::time::Duration::from_millis(500)) {
-        Ok(Some(now_maximized)) => Ok(now_maximized),
-        Ok(None) => Err("toggle_maximize_native: toplevel lookup or downcast failed".into()),
-        Err(_) => Err("toggle_maximize_native: timed out waiting for GTK main loop".into()),
-    }
-}
 
 #[cfg(not(webkit))]
 #[tauri::command]
@@ -912,70 +1351,6 @@ fn toggle_maximize_native(app: tauri::AppHandle) -> Result<bool, String> {
     }
 }
 
-#[cfg(webkit)]
-#[tauri::command]
-fn start_resize_native(app: tauri::AppHandle, state: State<'_, TabState>, direction: String) -> Result<(), String> {
-    use gtk::prelude::*;
-    use webkit2gtk::glib::Cast;
-
-    let edge = match direction.as_str() {
-        "North" => gtk::gdk::WindowEdge::North,
-        "South" => gtk::gdk::WindowEdge::South,
-        "East" => gtk::gdk::WindowEdge::East,
-        "West" => gtk::gdk::WindowEdge::West,
-        "NorthWest" => gtk::gdk::WindowEdge::NorthWest,
-        "NorthEast" => gtk::gdk::WindowEdge::NorthEast,
-        "SouthWest" => gtk::gdk::WindowEdge::SouthWest,
-        "SouthEast" => gtk::gdk::WindowEdge::SouthEast,
-        other => return Err(format!("start_resize_native: unknown direction '{}'", other)),
-    };
-
-    let Some(wv) = chrome_wv(&app) else {
-        return Err("start_resize_native: chrome webview not found".into());
-    };
-
-    let scale = cur_window(&app)
-        .and_then(|w| w.scale_factor().ok())
-        .unwrap_or(1.0);
-    let floor_physical = tauri::PhysicalSize::new(
-        (QB_MAIN_WINDOW_MIN_W * scale) as u32,
-        (QB_MAIN_WINDOW_MIN_H * scale) as u32,
-    );
-    resize_all_tabs(&app, &state, floor_physical);
-    resize_chrome_webview(&app, floor_physical);
-
-    let (tx, rx) = std::sync::mpsc::channel();
-    let posted = wv.with_webview(move |platform_webview| {
-        let widget = platform_webview.inner();
-        let result = (|| -> Option<()> {
-            let toplevel = widget.toplevel()?;
-            let window = toplevel.downcast::<gtk::Window>().ok()?;
-            let gdk_window = window.window()?;
-            let display = gdk_window.display();
-            let seat = display.default_seat()?;
-            let pointer = seat.pointer()?;
-            let (_screen, root_x, root_y) = pointer.position();
-
-            if window.is_maximized() {
-                window.unmaximize();
-            }
-
-            window.begin_resize_drag(edge, 1, root_x, root_y, 0);
-            Some(())
-        })();
-        let _ = tx.send(result.is_some());
-    });
-
-    if posted.is_err() {
-        return Err("start_resize_native: with_webview call failed to post".into());
-    }
-
-    match rx.recv_timeout(std::time::Duration::from_millis(500)) {
-        Ok(true) => Ok(()),
-        Ok(false) => Err("start_resize_native: toplevel/gdk_window/seat/pointer lookup failed".into()),
-        Err(_) => Err("start_resize_native: timed out waiting for GTK main loop".into()),
-    }
-}
 
 #[cfg(not(webkit))]
 #[tauri::command]
@@ -1055,7 +1430,7 @@ async fn edge_resize_begin(
 ) -> Result<Option<(f64, f64, f64, f64)>, String> {
     let active = *state.active.lock().unwrap();
     if webview.label() != tab_label(active).as_str() {
-        dlog!(">>> TAUX_EDGE: declined - caller label '{}' is not the active tab '{}'", webview.label(), tab_label(active));
+        eprintln!(">>> QUARK_EDGE: declined - caller label '{}' is not the active tab '{}'", webview.label(), tab_label(active));
         return Ok(None);
     }
     let minimized = app.try_state::<MinimizedTabs>()
@@ -1069,7 +1444,7 @@ async fn edge_resize_begin(
         .unwrap_or(0.0);
     let maximized = window.is_maximized().unwrap_or(false);
     if minimized || fullscreen || maximized || devtools_h > 0.0 {
-        dlog!(">>> TAUX_EDGE: declined - minimized={} fullscreen={} maximized={} devtools_h={}", minimized, fullscreen, maximized, devtools_h);
+        eprintln!(">>> QUARK_EDGE: declined - minimized={} fullscreen={} maximized={} devtools_h={}", minimized, fullscreen, maximized, devtools_h);
         return Ok(None);
     }
     if probe {
@@ -1079,7 +1454,7 @@ async fn edge_resize_begin(
     let scale = window.scale_factor().map_err(|e| e.to_string())?;
     let pos = window.outer_position().map_err(|e| e.to_string())?.to_logical::<f64>(scale);
     let size = window.inner_size().map_err(|e| e.to_string())?.to_logical::<f64>(scale);
-    dlog!(">>> TAUX_EDGE: begin ok, window rect = {},{} {}x{}", pos.x, pos.y, size.width, size.height);
+    eprintln!(">>> QUARK_EDGE: begin ok, window rect = {},{} {}x{}", pos.x, pos.y, size.width, size.height);
     Ok(Some((pos.x, pos.y, size.width, size.height)))
 }
 
@@ -1096,7 +1471,7 @@ fn move_window_manual(app: tauri::AppHandle, window: tauri::Window, x: f64, y: f
 
 #[tauri::command]
 fn log_chrome_js_error(message: String) {
-    dlog!("[CHROME_JS ERROR] {}", message);
+    eprintln!("[CHROME_JS ERROR] {}", message);
 }
 
 #[tauri::command]
@@ -1107,13 +1482,13 @@ async fn probe_tab_hang(app: tauri::AppHandle, seconds: Option<u64>) -> Result<S
     let on_remote_page = app.state::<TabState>().tabs.lock().unwrap_or_else(|e| e.into_inner())
         .iter().find(|t| t.id == id).map(|t| tab_is_remote(&t.url)).unwrap_or(false);
     if !on_remote_page {
-        dlog!(">>> TAUX_PROBE[hang]: note - tab {} is on a local page; its heartbeat/process may be shared with the tab bar", id);
+        eprintln!(">>> QUARK_PROBE[hang]: note - tab {} is on a local page; its heartbeat/process may be shared with the tab bar", id);
     }
     wv.eval(&format!(
         "(function(){{ var end = Date.now() + {}; while (Date.now() < end) {{}} }})();",
         secs * 1000
     )).map_err(|e| e.to_string())?;
-    dlog!(">>> TAUX_PROBE[hang]: blocking tab {} for {}s (expect 'not responding' after ~8s)", id, secs);
+    eprintln!(">>> QUARK_PROBE[hang]: blocking tab {} for {}s (expect 'not responding' after ~8s)", id, secs);
     probe_watch(app, id, secs, "hang");
     Ok(format!("tab {} will be unresponsive for {}s", id, secs))
 }
@@ -1152,7 +1527,7 @@ async fn probe_tab_cpu(app: tauri::AppHandle, seconds: Option<u64>, threads: Opt
         .replace("__SECS__", &secs.to_string())
         .replace("__N__", &threads.to_string());
     wv.eval(&js).map_err(|e| e.to_string())?;
-    dlog!(">>> TAUX_PROBE[cpu]: burning {} thread(s) in tab {} for {}s (expect 'using a lot of resources' after ~25s)", threads, id, secs);
+    eprintln!(">>> QUARK_PROBE[cpu]: burning {} thread(s) in tab {} for {}s (expect 'using a lot of resources' after ~25s)", threads, id, secs);
     probe_watch(app, id, secs, "cpu");
     Ok(format!("tab {} burning {} thread(s) for {}s", id, threads, secs))
 }
@@ -1190,45 +1565,6 @@ fn get_tabs(app: tauri::AppHandle, webview: tauri::Webview, state: State<TabStat
     )
 }
 
-#[cfg(webkit)]
-#[tauri::command]
-fn grab_chrome_pointer(app: tauri::AppHandle) -> Result<(), String> {
-    use gtk::prelude::*;
-
-    let Some(wv) = chrome_wv(&app) else {
-        return Err("grab_chrome_pointer: chrome webview not found".into());
-    };
-
-    let (tx, rx) = std::sync::mpsc::channel();
-    let posted = wv.with_webview(move |platform_webview| {
-        let widget = platform_webview.inner();
-        let result = (|| -> Option<()> {
-            let gdk_window = widget.window()?;
-            let display = gdk_window.display();
-            let seat = display.default_seat()?;
-            seat.grab(
-                &gdk_window,
-                gtk::gdk::SeatCapabilities::POINTER,
-                false,
-                None,
-                None,
-                None,
-            );
-            Some(())
-        })();
-        let _ = tx.send(result.is_some());
-    });
-
-    if posted.is_err() {
-        return Err("grab_chrome_pointer: with_webview call failed to post".into());
-    }
-
-    match rx.recv_timeout(std::time::Duration::from_millis(500)) {
-        Ok(true) => Ok(()),
-        Ok(false) => Err("grab_chrome_pointer: gdk_window/seat lookup failed".into()),
-        Err(_) => Err("grab_chrome_pointer: timed out waiting for GTK main loop".into()),
-    }
-}
 
 #[cfg(not(webkit))]
 #[tauri::command]
@@ -1236,27 +1572,6 @@ fn grab_chrome_pointer(_app: tauri::AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-#[cfg(webkit)]
-#[tauri::command]
-fn ungrab_chrome_pointer(app: tauri::AppHandle) -> Result<(), String> {
-    use gtk::prelude::*;
-
-    let Some(wv) = chrome_wv(&app) else {
-        return Ok(());
-    };
-
-    let _ = wv.with_webview(move |platform_webview| {
-        let widget = platform_webview.inner();
-        if let Some(gdk_window) = widget.window() {
-            let display = gdk_window.display();
-            if let Some(seat) = display.default_seat() {
-                seat.ungrab();
-            }
-        }
-    });
-
-    Ok(())
-}
 
 #[cfg(not(webkit))]
 #[tauri::command]
@@ -1290,7 +1605,7 @@ async fn set_chrome_click_regions(
             *state.last_click_regions.lock().unwrap() = Some(regions);
         }
     } else {
-        dlog!("[set_chrome_click_regions] app.get_webview(\"chrome\") returned None - cannot raise");
+        eprintln!("[set_chrome_click_regions] app.get_webview(\"chrome\") returned None - cannot raise");
     }
     Ok(())
 }
@@ -1395,7 +1710,7 @@ async fn hard_reload_tab(app: tauri::AppHandle, state: State<'_, TabState>, id: 
         match wv.close() {
             Ok(()) => {}
             Err(e) => {
-                dlog!("[TAUX] wv.close() failed for hard_reload_tab {}: {} - forcing raw GTK destroy instead", id, e);
+                eprintln!("[QUARK] wv.close() failed for hard_reload_tab {}: {} - forcing raw GTK destroy instead", id, e);
                 force_destroy_gtk_widget(&wv);
             }
         }
@@ -1502,7 +1817,7 @@ async fn new_tab_inner(
                 if std::path::Path::new(&format!("/proc/{}", pid)).exists() {
                     before.push((*tid, *pid));
                 } else {
-                    dlog!(">>> TAUX_NEWTAB_WATCH: opening tab {} - tab {} ({}, suspended={}) already had a dead renderer pid {} BEFORE the open (stale record or earlier crash)",
+                    eprintln!(">>> QUARK_NEWTAB_WATCH: opening tab {} - tab {} ({}, suspended={}) already had a dead renderer pid {} BEFORE the open (stale record or earlier crash)",
                         id, tid, url, susp, pid);
                 }
             }
@@ -1525,7 +1840,7 @@ async fn new_tab_inner(
                             .collect()
                     };
                     for (label, wv) in stale {
-                        dlog!(">>> TAUX_STALE_WEBVIEW: {} has no live tab behind it - closing it", label);
+                        eprintln!(">>> QUARK_STALE_WEBVIEW: {} has no live tab behind it - closing it", label);
                         let _ = wv.close();
                     }
                 }
@@ -1535,7 +1850,7 @@ async fn new_tab_inner(
                     let state_ch = stat.as_ref().and_then(|s| s.rfind(')').and_then(|i| s[i + 1..].trim_start().chars().next()));
                     if stat.is_none() || state_ch == Some('Z') || state_ch == Some('T') {
                         reported.insert(*tid);
-                        dlog!(">>> TAUX_NEWTAB_WATCH: opening tab {} - tab {} renderer pid {} is {} ({}ms after open)",
+                        eprintln!(">>> QUARK_NEWTAB_WATCH: opening tab {} - tab {} renderer pid {} is {} ({}ms after open)",
                             id, tid, pid,
                             if stat.is_none() { "GONE".to_string() } else { format!("state {:?}", state_ch) },
                             step * 300);
@@ -1597,7 +1912,7 @@ async fn duplicate_tab(
     state: State<'_, TabState>,
     id: u32,
 ) -> Result<(), String> {
-    dlog!("[duplicate_tab] invoked for id={}", id);
+    eprintln!("[duplicate_tab] invoked for id={}", id);
     let old_active = *state.active.lock().unwrap();
 
     let (source_url, insert_at) = {
@@ -1605,7 +1920,7 @@ async fn duplicate_tab(
         match tabs.iter().position(|t| t.id == id) {
             Some(idx) => (tabs[idx].url.clone(), idx + 1),
             None => {
-                dlog!("[duplicate_tab] id={} not found in tabs list - nothing to duplicate", id);
+                eprintln!("[duplicate_tab] id={} not found in tabs list - nothing to duplicate", id);
                 return Ok(());
             }
         }
@@ -1666,16 +1981,16 @@ async fn duplicate_tab(
 
 #[tauri::command]
 fn request_duplicate_tab(app: tauri::AppHandle, id: u32) -> Result<(), String> {
-    dlog!("[request_duplicate_tab] invoked for id={}", id);
+    eprintln!("[request_duplicate_tab] invoked for id={}", id);
     match chrome_wv(&app) {
         Some(chrome_wv) => {
             let script = format!("window.__qbShortcut && window.__qbShortcut('duplicateTab:{}');", id);
             match chrome_wv.eval(&script) {
-                Ok(()) => dlog!("[request_duplicate_tab] eval dispatched into chrome for id={}", id),
-                Err(e) => dlog!("[request_duplicate_tab] eval into chrome FAILED for id={}: {}", id, e),
+                Ok(()) => eprintln!("[request_duplicate_tab] eval dispatched into chrome for id={}", id),
+                Err(e) => eprintln!("[request_duplicate_tab] eval into chrome FAILED for id={}: {}", id, e),
             }
         }
-        None => dlog!("[request_duplicate_tab] chrome webview not found (app.get_webview(\"chrome\") returned None)"),
+        None => eprintln!("[request_duplicate_tab] chrome webview not found (app.get_webview(\"chrome\") returned None)"),
     }
     Ok(())
 }
@@ -1730,17 +2045,17 @@ async fn suspend_tab_force(
         tokio::time::sleep(std::time::Duration::from_millis(120)).await;
     }
     if let Some(wv) = app.get_webview(&tab_label(id)) {
-        dlog!("[TAUX] suspend_tab {}: webview found, closing", id);
+        eprintln!("[QUARK] suspend_tab {}: webview found, closing", id);
         forget_snap_observer(id);
         match wv.close() {
             Ok(()) => {}
             Err(e) => {
-                dlog!("[TAUX] wv.close() failed for suspended tab {}: {} - forcing raw GTK destroy instead", id, e);
+                eprintln!("[QUARK] wv.close() failed for suspended tab {}: {} - forcing raw GTK destroy instead", id, e);
                 force_destroy_gtk_widget(&wv);
             }
         }
     } else {
-        dlog!("[TAUX] suspend_tab {}: app.get_webview() returned None - nothing to close (already gone?)", id);
+        eprintln!("[QUARK] suspend_tab {}: app.get_webview() returned None - nothing to close (already gone?)", id);
     }
 
     {
@@ -1791,7 +2106,7 @@ async fn freeze_tab(app: tauri::AppHandle, state: State<'_, TabState>, id: u32) 
                 window.flashShortcutToast('Tab frozen - click it to resume'); \
             }"
         ) {
-            dlog!(">>> TAUX_FREEZE_TOAST eval error: {}", e);
+            eprintln!(">>> QUARK_FREEZE_TOAST eval error: {}", e);
         }
         tokio::time::sleep(tokio::time::Duration::from_millis(1000)).await;
     }
@@ -1829,9 +2144,9 @@ fn unfreeze_active_tab(app: tauri::AppHandle, state: State<'_, TabState>) -> Res
 #[tauri::command]
 async fn close_active_tab(app: tauri::AppHandle, state: State<'_, TabState>) -> Result<(), String> {
     let active = *state.active.lock().unwrap();
-    dlog!("[QB_CLOSE_DEBUG] close_active_tab called, resolved active={}", active);
+    eprintln!("[QB_CLOSE_DEBUG] close_active_tab called, resolved active={}", active);
     let result = close_tab(app, state, active).await;
-    dlog!("[QB_CLOSE_DEBUG] close_active_tab -> close_tab({}) returned {:?}", active, result);
+    eprintln!("[QB_CLOSE_DEBUG] close_active_tab -> close_tab({}) returned {:?}", active, result);
     result
 }
 
@@ -1892,7 +2207,7 @@ async fn switch_tab(
             stopped_partial().lock().unwrap_or_else(|e| e.into_inner()).insert(old_active);
             woken_loading().lock().unwrap_or_else(|e| e.into_inner()).remove(&old_active);
             stop_tab_load(&app, old_active);
-            dlog!(">>> TAUX_LOAD: stopped load of tab {} (switched away while loading)", old_active);
+            eprintln!(">>> QUARK_LOAD: stopped load of tab {} (switched away while loading)", old_active);
         }
     }
 
@@ -1933,7 +2248,7 @@ async fn switch_tab(
                 t.loading = true;
             }
             woken_loading().lock().unwrap_or_else(|e| e.into_inner()).insert(id);
-            dlog!(">>> TAUX_LOAD: resuming load of tab {} (switched back to a cut-short tab)", id);
+            eprintln!(">>> QUARK_LOAD: resuming load of tab {} (switched back to a cut-short tab)", id);
         }
     }
     // In a split, the previously active pane stays on screen when the new tab is its partner.
@@ -1998,7 +2313,7 @@ async fn split_tab(
     y: f64,
 ) -> Result<(), String> {
     let r = split_tab_inner(app, state, id, x, y).await;
-    if let Err(e) = &r { dlog!(">>> TAUX_SPLIT: split_tab failed: {}", e); }
+    if let Err(e) = &r { eprintln!(">>> QUARK_SPLIT: split_tab failed: {}", e); }
     r
 }
 
@@ -2010,7 +2325,7 @@ async fn split_tab_inner(
     y: f64,
 ) -> Result<(), String> {
     qb_split_hint(&app, None);
-    dlog!(">>> TAUX_SPLIT: split_tab id={} at ({:.0},{:.0})", id, x, y);
+    eprintln!(">>> QUARK_SPLIT: split_tab id={} at ({:.0},{:.0})", id, x, y);
     if !(x.is_finite() && y.is_finite()) { return Err("bad position".into()); }
     let active = *state.active.lock().unwrap();
     let win = tab_win(&app, id);
@@ -2073,7 +2388,7 @@ async fn split_tab_inner(
         c.eval("window.__qbRefreshTabs && window.__qbRefreshTabs();").ok();
     }
     split_diag(&app);
-    dlog!(">>> TAUX_SPLIT: split active zone={} first={} second={} vertical={}", zone, first, second, vertical);
+    eprintln!(">>> QUARK_SPLIT: split active zone={} first={} second={} vertical={}", zone, first, second, vertical);
     Ok(())
 }
 
@@ -2093,7 +2408,7 @@ async fn split_tab_menu(
         _ => return Err("bad zone".into()),
     };
     let r = split_tab_inner(app, state, id, x, y).await;
-    if let Err(e) = &r { dlog!(">>> TAUX_SPLIT: split_tab_menu failed: {}", e); }
+    if let Err(e) = &r { eprintln!(">>> QUARK_SPLIT: split_tab_menu failed: {}", e); }
     r
 }
 
@@ -2171,9 +2486,10 @@ fn split_drag_commit(app: &tauri::AppHandle) {
     };
     split_ghost(app, &s, None);
     let first_grows = new_ratio > s.ratio;
-    dlog!(">>> TAUX_SPLIT: drag commit ratio {:.3} -> {:.3}", s.ratio, new_ratio);
+    eprintln!(">>> QUARK_SPLIT: drag commit ratio {:.3} -> {:.3}", s.ratio, new_ratio);
     s.ratio = new_ratio;
     split_store(s);
+    schedule_session_save(app);
     split_relayout_panes(app, first_grows);
     let app2 = app.clone();
     tauri::async_runtime::spawn(async move {
@@ -2214,15 +2530,15 @@ fn split_drag(app: tauri::AppHandle, delta: f64, begin: bool, end: Option<bool>)
     }
     if !begin { return; }
     let Some(s) = split_active(&app) else {
-        dlog!(">>> TAUX_SPLIT: drag begin with no active split");
+        eprintln!(">>> QUARK_SPLIT: drag begin with no active split");
         return;
     };
     let Some(anchor) = cursor_window_xy(&app) else {
-        dlog!(">>> TAUX_SPLIT: drag begin could not read the cursor position");
+        eprintln!(">>> QUARK_SPLIT: drag begin could not read the cursor position");
         return;
     };
     *SPLIT_DRAG.lock().unwrap_or_else(|e| e.into_inner()) = Some(SplitDragState { anchor, start_ratio: s.ratio });
-    dlog!(">>> TAUX_SPLIT: drag begin ratio={:.3} anchor=({:.0},{:.0})", s.ratio, anchor.0, anchor.1);
+    eprintln!(">>> QUARK_SPLIT: drag begin ratio={:.3} anchor=({:.0},{:.0})", s.ratio, anchor.0, anchor.1);
     split_drag_arm(&app, true);
     let gen = SPLIT_DRAG_GEN.fetch_add(1, Ordering::SeqCst) + 1;
     let app2 = app.clone();
@@ -2256,6 +2572,7 @@ fn split_set_ratio(app: tauri::AppHandle, ratio: f64) {
     let Some(mut s) = split_active(&app) else { return; };
     s.ratio = ratio.clamp(SPLIT_MIN_RATIO, 1.0 - SPLIT_MIN_RATIO);
     split_store(s);
+    schedule_session_save(&app);
     split_relayout(&app);
 }
 
@@ -2287,7 +2604,7 @@ async fn split_wake(app: tauri::AppHandle, webview: tauri::Webview, attempt: u32
     let Some(id) = webview.label().strip_prefix("tab-").and_then(|s| s.parse::<u32>().ok()) else { return };
     let shown = |app: &tauri::AppHandle| split_active(app).map(|s| s.first == id || s.second == id).unwrap_or(false);
     if !shown(&app) { return; }
-    dlog!(">>> TAUX_SPLITWAKE: pane {} reports hidden, attempt {}", id, attempt);
+    eprintln!(">>> QUARK_SPLITWAKE: pane {} reports hidden, attempt {}", id, attempt);
     let app2 = app.clone();
     let _ = app.run_on_main_thread(move || {
         if !split_active(&app2).map(|s| s.first == id || s.second == id).unwrap_or(false) { return; }
@@ -2340,7 +2657,15 @@ async fn minimize_tab(
 ) -> Result<(), String> {
     let exists = state.tabs.lock().unwrap().iter().any(|t| t.id == id);
     if !exists { return Ok(()); }
-    if split_partner(id).is_some() { split_clear(&app, id); }
+    // Remember the split before it is cleared: the tab's pane size is where its minimize animation must start from,
+    // and its partner is the tab that should take over the window.
+    let was_split = split_of(id);
+    if was_split.is_some() { split_clear(&app, id); }
+    let split_partner_pick = was_split.and_then(|s| {
+        let p = if s.first == id { s.second } else { s.first };
+        let m = minimized.0.lock().unwrap();
+        if m.contains(&p) { None } else { Some(p) }
+    });
 
     {
         let tabs = state.tabs.lock().unwrap();
@@ -2380,7 +2705,8 @@ async fn minimize_tab(
                     }
                 }
             }
-            found
+            // A tab that was in a split hands the window to its partner instead of whichever tab sits next to it.
+            split_partner_pick.or(found)
         };
 
         if let Some(new_active) = new_active {
@@ -2424,7 +2750,11 @@ async fn minimize_tab(
     let to_rect = compute_bubble_rects(&app).into_iter()
         .find(|(bid, ..)| *bid == id)
         .map(|(_, x, y, w, h)| (x, y, w, h));
-    if let (Some(from_rect), Some(to_rect)) = (full_tab_rect(&app), to_rect) {
+    let from_full = match was_split {
+        Some(sp) => full_tab_rect(&app).map(|c| split_pane_rect(&sp, id, c)),
+        None => full_tab_rect(&app),
+    };
+    if let (Some(from_rect), Some(to_rect)) = (from_full, to_rect) {
         animate_webview_bounds(
             app.clone(),
             tab_label(id),
@@ -2476,10 +2806,10 @@ async fn dock_hover(app: tauri::AppHandle, window: tauri::Window, win: Option<u3
             true
         }
         (None, Some((_, old, w, h))) => {
-            dlog!(">>> DOCK left strip: cursor={:?}", torn.cursor_position().ok());
+            eprintln!(">>> DOCK left strip: cursor={:?}", torn.cursor_position().ok());
             for (lbl, w2) in app.windows() {
                 if lbl == win_label(from) { continue; }
-                dlog!(">>> DOCK   {} pos={:?} size={:?} scale={:?}", lbl, w2.inner_position().ok(), w2.inner_size().ok(), w2.scale_factor().ok());
+                eprintln!(">>> DOCK   {} pos={:?} size={:?} scale={:?}", lbl, w2.inner_position().ok(), w2.inner_size().ok(), w2.scale_factor().ok());
             }
             clear_preview(&app, old, false);
             *DOCK_PREVIEW.lock().unwrap() = None;
@@ -2663,8 +2993,8 @@ async fn tear_off_tab(
     let n = WIN_SEQ.fetch_add(1, Ordering::Relaxed);
     let label = win_label(n);
     let window = tauri::WindowBuilder::new(&app, &label)
-        .window_classname("taux")
-        .title("TauX")
+        .window_classname("quark")
+        .title("Quark")
         .inner_size(900.0, 600.0)
         .position(x, y)
         .decorations(false)
@@ -2680,7 +3010,7 @@ async fn tear_off_tab(
                 queue_torn_resize(&app2, n, *size);
             }
             tauri::WindowEvent::Focused(f) => {
-                dlog!(">>> TAUX_FOCUS: torn win {} Focused({})", n, f);
+                eprintln!(">>> QUARK_FOCUS: torn win {} Focused({})", n, f);
                 if *f { handle_window_focused(&app2, n); }
             }
             tauri::WindowEvent::CloseRequested { api, .. } => {
@@ -2699,7 +3029,7 @@ async fn tear_off_tab(
     match tear_off_live(&app, &state, id, src_win, n) {
         Ok(()) => {}
         Err(e) => {
-            dlog!(">>> TEAR_OFF tab {} recreated instead of moved: {}", id, e);
+            eprintln!(">>> TEAR_OFF tab {} recreated instead of moved: {}", id, e);
             switch_current_window(&app, n);
             {
                 let st = app.state::<TabState>();
@@ -2712,7 +3042,7 @@ async fn tear_off_tab(
     // Group tear-off: the rest of the group follows the lead tab into the new window, inside this same window operation.
     if let Some(ids) = followers.filter(|v| !v.is_empty()) {
         let got = tab_group_follow_inner(app.clone(), ids, n, group.unwrap_or(0), false).await;
-        dlog!(">>> GROUP TEAR followers moved: {:?}", got);
+        eprintln!(">>> GROUP TEAR followers moved: {:?}", got);
     }
 
     let app_bg = app.clone();
@@ -2836,14 +3166,46 @@ async fn show_tab_preview(
         let mut shown = TAB_PREVIEW_SHOWN.lock().unwrap_or_else(|e| e.into_inner());
         shown.retain(|e| e.0 != win);
         shown.push((win, active));
+        let mut hov = HOVERED_TAB.lock().unwrap_or_else(|e| e.into_inner());
+        hov.retain(|e| e.0 != win);
+        hov.push((win, id));
     }
     Ok(())
+}
+
+// (window, tab id) of the tab whose hover card is showing, i.e. the tab the pointer is over. Backspace closes it.
+static HOVERED_TAB: std::sync::Mutex<Vec<(u32, u32)>> = std::sync::Mutex::new(Vec::new());
+
+fn hovered_tab_now() -> bool {
+    !HOVERED_TAB.lock().unwrap_or_else(|e| e.into_inner()).is_empty()
+}
+
+// Called by the Backspace key hook after it checked that no text field has focus. Pinned tabs are left alone.
+#[tauri::command]
+async fn close_hovered_tab(app: tauri::AppHandle, state: State<'_, TabState>) -> Result<(), String> {
+    let Some((win, id)) = HOVERED_TAB.lock().unwrap_or_else(|e| e.into_inner()).last().copied() else { return Ok(()) };
+    let pinned = state.tabs.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|t| t.id == id).map(|t| t.pinned);
+    match pinned {
+        None => { HOVERED_TAB.lock().unwrap_or_else(|e| e.into_inner()).retain(|e| e.1 != id); return Ok(()); }
+        Some(true) => return Ok(()),
+        Some(false) => {}
+    }
+    let active_before = active_of(&app, win);
+    HOVERED_TAB.lock().unwrap_or_else(|e| e.into_inner()).retain(|e| e.1 != id);
+    // Take the card down first so it doesn't linger over the page while the tab goes away.
+    tab_preview_gen_bump(win);
+    TAB_PREVIEW_SHOWN.lock().unwrap_or_else(|e| e.into_inner()).retain(|e| e.0 != win);
+    if let Some(wv) = app.get_webview(&tab_label(active_before)) {
+        wv.eval("window.__qbTabPreviewHide && window.__qbTabPreviewHide();").ok();
+    }
+    close_tab(app, state, id).await
 }
 
 #[tauri::command]
 fn hide_tab_preview(app: tauri::AppHandle, webview: tauri::Webview) -> Result<(), String> {
     let win = win_of_label(webview.label());
     tab_preview_gen_bump(win);
+    HOVERED_TAB.lock().unwrap_or_else(|e| e.into_inner()).retain(|e| e.0 != win);
     let tab = {
         let mut shown = TAB_PREVIEW_SHOWN.lock().unwrap_or_else(|e| e.into_inner());
         shown.iter().position(|e| e.0 == win).map(|i| shown.remove(i).1)
@@ -2882,8 +3244,8 @@ async fn focus_minimized_tab(
     {
         let tabs = state.tabs.lock().unwrap();
         let t = tabs.iter().find(|t| t.id == id);
-        dlog!(
-            ">>> TAUX_BUBBLE_FOCUS click id={} already_focused={} webview={} suspended={:?} loading={:?} frozen={:?} pid={:?} url={:?}",
+        eprintln!(
+            ">>> QUARK_BUBBLE_FOCUS click id={} already_focused={} webview={} suspended={:?} loading={:?} frozen={:?} pid={:?} url={:?}",
             id,
             focus.0.lock().unwrap().as_ref() == Some(&id),
             app.get_webview(&tab_label(id)).is_some(),
@@ -2901,7 +3263,7 @@ async fn focus_minimized_tab(
     // A suspended / never-fully-loaded tab has no webview (it was closed to free memory), so there is nothing to
     // show and the bubble would stay stuck on its snapshot. Recreate it first, like restore_minimized_tab does.
     if let Err(e) = wake_tab_if_suspended(&app, &state, id) {
-        dlog!("[TAUX] focus_minimized_tab {}: wake failed: {}", id, e);
+        eprintln!("[QUARK] focus_minimized_tab {}: wake failed: {}", id, e);
         return Err(e);
     }
     let prev = focus.0.lock().unwrap().replace(id);
@@ -2960,8 +3322,10 @@ async fn focus_minimized_tab(
             tokio::time::sleep(std::time::Duration::from_millis(500)).await;
             if *app3.state::<FocusedBubble>().0.lock().unwrap() != Some(id) { return; }
             if bubble_alive_set().lock().unwrap_or_else(|e| e.into_inner()).contains(&id) { return; }
+            if bubble_is_dragging(id) { return; }
         }
-        dlog!(">>> TAUX_BUBBLE_FOCUS id={} live view never painted (no animation frame) - rebuilding its webview", id);
+        if bubble_is_dragging(id) { return; }
+        eprintln!(">>> QUARK_BUBBLE_FOCUS id={} live view never painted (no animation frame) - rebuilding its webview", id);
         if let Some(wv) = app3.get_webview(&tab_label(id)) {
             forget_snap_observer(id);
             if wv.close().is_err() { force_destroy_gtk_widget(&wv); }
@@ -2974,7 +3338,7 @@ async fn focus_minimized_tab(
                 t.pid = None;
             }
             if let Err(e) = wake_tab_if_suspended(&app3, &st, id) {
-                dlog!(">>> TAUX_BUBBLE_FOCUS id={} rebuild failed: {}", id, e);
+                eprintln!(">>> QUARK_BUBBLE_FOCUS id={} rebuild failed: {}", id, e);
                 return;
             }
         }
@@ -3021,9 +3385,29 @@ fn blur_minimized_bubbles(app: tauri::AppHandle, webview: tauri::Webview, focus:
     // seconds after focusing.
     let recently_focused = || bubble_focus_stamp().lock().unwrap_or_else(|e| e.into_inner())
         .get(&id).map(|t| t.elapsed() < std::time::Duration::from_millis(4000)).unwrap_or(false);
-    if recently_focused() { return; }
+    if bubble_is_dragging(id) { return; }
+    if recently_focused() {
+        // Clicked out during the grace window: don't drop the blur, re-check once the window has passed
+        // (otherwise the bubble stays "focused" under the page with its snapshot card suppressed = it vanishes).
+        let stamp0 = bubble_focus_stamp().lock().unwrap_or_else(|e| e.into_inner()).get(&id).copied();
+        tauri::async_runtime::spawn(async move {
+            let remaining = stamp0.map(|t| std::time::Duration::from_millis(4000).saturating_sub(t.elapsed())).unwrap_or_default();
+            tokio::time::sleep(remaining + std::time::Duration::from_millis(200)).await;
+            let stamp1 = bubble_focus_stamp().lock().unwrap_or_else(|e| e.into_inner()).get(&id).copied();
+            if stamp0 != stamp1 || bubble_is_dragging(id) { return; }
+            if !cur_window(&app).and_then(|w| w.is_focused().ok()).unwrap_or(true) { return; }
+            let taken = {
+                let f = app.state::<FocusedBubble>();
+                let mut g = f.0.lock().unwrap();
+                if *g == Some(id) { g.take() } else { None }
+            };
+            if let Some(id) = taken { idle_bubble(&app, id); }
+        });
+        return;
+    }
     tauri::async_runtime::spawn(async move {
-        tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+        tokio::time::sleep(std::time::Duration::from_millis(60)).await;
+        if bubble_is_dragging(id) { return; }
         let window_focused = cur_window(&app).and_then(|w| w.is_focused().ok()).unwrap_or(true);
         if !window_focused { return; }
         if bubble_focus_stamp().lock().unwrap_or_else(|e| e.into_inner())
@@ -3070,10 +3454,10 @@ async fn drop_minimized_tab(app: tauri::AppHandle, id: u32, drop_x: Option<f64>)
         return restore_minimized_tab(app.clone(), app.state::<TabState>(), app.state::<MinimizedTabs>(), id, None).await;
     };
     let real_x = cursor_window_x(&app);
-    dlog!(">>> BUBBLE_DROP id={} js_x={} cursor_x={:?}", id, js_x, real_x);
+    eprintln!(">>> BUBBLE_DROP id={} js_x={} cursor_x={:?}", id, js_x, real_x);
     let drop_x = real_x.unwrap_or(js_x);
     if let Some(chrome_wv) = chrome_wv(&app) {
-        dlog!(">>> BUBBLE_DROP evaluating in chrome with x={}", drop_x);
+        eprintln!(">>> BUBBLE_DROP evaluating in chrome with x={}", drop_x);
         if chrome_wv.eval(&format!(
             "if (window.__qbDropMinimized) window.__qbDropMinimized({}, {}); else window.__TAURI__.core.invoke('restore_minimized_tab', {{ id: {}, dropX: {} }});",
             id, drop_x, id, drop_x
@@ -3299,7 +3683,7 @@ async fn close_tab_inner(
         tabs.len() == 1 && tabs[0].id == id
     };
     if is_last_tab {
-        dlog!(">>> TAUX_EXIT: last tab ({}) closed, exiting", id);
+        eprintln!(">>> QUARK_EXIT: last tab ({}) closed, exiting", id);
         if let Some(wv) = app.get_webview(&tab_label(id)) {
             let _ = wv.hide();
         }
@@ -3413,21 +3797,21 @@ async fn close_tab_inner(
     }
 
     if let Some(wv) = app.get_webview(&tab_label(id)) {
-        dlog!("[QB_CLOSE_DEBUG] close_tab({}) calling wv.close()", id);
+        eprintln!("[QB_CLOSE_DEBUG] close_tab({}) calling wv.close()", id);
         forget_snap_observer(id);
         watch_old_renderer(&app, id, closing_pid);
         match wv.close() {
             Ok(()) => {
-                dlog!("[QB_CLOSE_DEBUG] close_tab({}) wv.close() returned Ok", id);
+                eprintln!("[QB_CLOSE_DEBUG] close_tab({}) wv.close() returned Ok", id);
             }
             Err(e) => {
-                dlog!("[TAUX] wv.close() failed for tab {}: {} - forcing raw GTK destroy instead", id, e);
+                eprintln!("[QUARK] wv.close() failed for tab {}: {} - forcing raw GTK destroy instead", id, e);
                 force_destroy_gtk_widget(&wv);
-                dlog!("[QB_CLOSE_DEBUG] close_tab({}) force_destroy_gtk_widget done", id);
+                eprintln!("[QB_CLOSE_DEBUG] close_tab({}) force_destroy_gtk_widget done", id);
             }
         }
     } else {
-        dlog!("[QB_CLOSE_DEBUG] close_tab({}) - no webview found for this id!", id);
+        eprintln!("[QB_CLOSE_DEBUG] close_tab({}) - no webview found for this id!", id);
     }
 
     apply_bubble_scope(&app);
@@ -3534,9 +3918,24 @@ fn add_to_history(
     }
     log_recent_site(&db, &title, &url);
     let mut history_list = state.history.lock().unwrap();
-    if let Some(last) = history_list.last() {
+    // Paging through results (search.html?q=hello&p=2, &p=3 ...) is the same search: update the existing entry
+    // instead of adding one "Search: hello" row per page.
+    let search_key = |u: &str| -> Option<String> {
+        if !u.contains("search.html?") { return None; }
+        let (base, query) = u.split_once('?')?;
+        let kept: Vec<&str> = query.split('&').filter(|kv| !kv.starts_with("p=")).collect();
+        Some(format!("{}?{}", base, kept.join("&")))
+    };
+    if let Some(last) = history_list.last_mut() {
         if last.url == url {
             return;
+        }
+        if let (Some(a), Some(b)) = (search_key(&last.url), search_key(&url)) {
+            if a == b {
+                last.url = url;
+                last.title = title;
+                return;
+            }
         }
     }
     history_list.push(BookmarkItem { title, url, group: String::new() });
@@ -3585,7 +3984,7 @@ async fn navigate(
 #[tauri::command]
 fn rename_tab(app: tauri::AppHandle, state: State<TabState>, id: u32, name: String) {
     let name: String = name.trim().chars().take(200).collect();
-    dlog!(">>> TAUX_RENAME: tab {} -> {:?}", id, name);
+    eprintln!(">>> QUARK_RENAME: tab {} -> {:?}", id, name);
     if name.is_empty() {
         custom_tab_titles().lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
         let live = app.get_webview(&tab_label(id));
@@ -3678,7 +4077,7 @@ fn nav_back(app: tauri::AppHandle, state: State<'_, TabState>) {
                 });
                 return;
             }
-            dlog!(">>> TAUX_NAV: WebKit has no back history for tab {} (webview was likely recreated); using tab nav_stack", active);
+            eprintln!(">>> QUARK_NAV: WebKit has no back history for tab {} (webview was likely recreated); using tab nav_stack", active);
         }
     }
 
@@ -3719,7 +4118,7 @@ fn nav_forward(app: tauri::AppHandle, state: State<'_, TabState>) {
                 });
                 return;
             }
-            dlog!(">>> TAUX_NAV: WebKit has no forward history for tab {}; using tab nav_stack", active);
+            eprintln!(">>> QUARK_NAV: WebKit has no forward history for tab {}; using tab nav_stack", active);
         }
     }
 
@@ -3773,7 +4172,7 @@ fn get_history_tracking_status(state: tauri::State<'_, HistoryTrackingState>) ->
 
 #[tauri::command]
 async fn pick_and_load_wallpaper() -> Result<Option<String>, String> {
-    dlog!("pick_and_load_wallpaper called");
+    eprintln!("pick_and_load_wallpaper called");
     let picked = tokio::task::spawn_blocking(|| run_file_dialog(false, "Select Wallpaper", None, true))
         .await
         .map_err(|e| e.to_string())??;
@@ -3986,44 +4385,6 @@ fn save_sound_setting(app: tauri::AppHandle, state: tauri::State<'_, DbState>, k
     Ok(())
 }
 
-#[cfg(webkit)]
-#[tauri::command]
-fn set_javascript_disabled(app: tauri::AppHandle, db_state: tauri::State<'_, DbState>, tab_state: tauri::State<'_, TabState>, disabled: bool) -> Result<(), String> {
-    {
-        let conn = db_state.conn.lock().unwrap();
-        conn.execute(
-            "INSERT INTO settings (key, value) VALUES ('javascript_disabled', ?1) ON CONFLICT(key) DO UPDATE SET value = ?1",
-            params![disabled.to_string()],
-        ).map_err(|e| e.to_string())?;
-    }
-
-    let tabs: Vec<(u32, String)> = {
-        let tabs = tab_state.tabs.lock().unwrap();
-        tabs.iter().map(|t| (t.id, t.url.clone())).collect()
-    };
-
-    for (id, url) in tabs {
-        let is_local_page = url == "home.html"
-            || url == "error.html"
-            || url == "settings.html"
-            || url.starts_with("search.html")
-            || url.starts_with("ai.html")
-            || url.starts_with("passwords.html");
-
-        let effective_disabled = disabled && !is_local_page;
-
-        if let Some(wv) = app.get_webview(&tab_label(id)) {
-            let app_for_block = app.clone();
-            let _ = wv.with_webview(move |webview| {
-                let wk_webview = webview.inner();
-                apply_script_block(&app_for_block, id, &wk_webview, effective_disabled);
-                dlog!(">>> TAUX_JS: tab {} site_scripts_blocked={} (live toggle)", id, effective_disabled);
-            });
-        }
-    }
-
-    Ok(())
-}
 
 #[cfg(not(webkit))]
 #[tauri::command]
@@ -4302,25 +4663,6 @@ fn resolve_permission_prompt(_origin: String, _permission: String, _allowed: boo
     Ok(())
 }
 
-#[cfg(webkit)]
-#[tauri::command]
-fn dismiss_permission_prompt(
-    app_handle: tauri::AppHandle,
-    pending: tauri::State<'_, PendingPermissionRequest>,
-) -> Result<(), String> {
-    use webkit2gtk::PermissionRequestExt;
-
-    if let Some(request) = pending.inner().0.lock().unwrap().take().map(|w| w.0) {
-        request.deny();
-    }
-
-    if let Some(win) = app_handle.get_webview_window("permission-prompt") {
-        let _ = win.close();
-    }
-    hide_chrome_prompt(&app_handle);
-
-    Ok(())
-}
 
 #[cfg(not(webkit))]
 #[tauri::command]
@@ -4360,7 +4702,7 @@ async fn recheck_pending_password_prompt(
 #[tauri::command]
 fn index_page(state: State<'_, DbState>, title: String, url: String, content: String) -> Result<(), String> {
     let conn = state.conn.lock().unwrap();
-    if url.is_empty() || url.contains("home.html") || url.contains("error.html") || url.starts_with("data:") {
+    if url.is_empty() || url.contains("home.html") || url.contains("error.html") || url.contains("search.html") || url.contains("ai.html") || url.starts_with("data:") {
         return Ok(());
     }
     conn.execute("DELETE FROM search_index WHERE url = ?1", params![url]).ok();
@@ -4373,7 +4715,9 @@ fn index_page(state: State<'_, DbState>, title: String, url: String, content: St
 
 #[tauri::command]
 async fn get_search_results(app: tauri::AppHandle, webview: tauri::Webview, state: tauri::State<'_, DbState>, http: tauri::State<'_, HttpState>, query: String, page: Option<u32>) -> Result<Vec<SearchResult>, String> {
+    eprintln!(">>> QUARK_SEARCH get_search_results query={:?} page={:?} searxng={}", query, page, use_searxng(&app));
     if let Some(engine_url) = external_search_url(&app, &query) {
+        eprintln!(">>> QUARK_SEARCH external engine configured, redirecting tab to {}", engine_url);
         let _ = webview.navigate(engine_url);
         return Ok(Vec::new());
     }
@@ -4384,7 +4728,7 @@ async fn get_search_results(app: tauri::AppHandle, webview: tauri::Webview, stat
         let mut local = Vec::new();
         if !query_clean.trim().is_empty() {
     conn.execute(
-        "DELETE FROM search_index WHERE url LIKE '%duckduckgo%' OR url LIKE '%google.com/search%' OR url LIKE '%search.mdosch%'",
+        "DELETE FROM search_index WHERE url LIKE '%duckduckgo%' OR url LIKE '%google.com/search%' OR url LIKE '%search.mdosch%' OR url LIKE '%search.html?%' OR url LIKE '%ai.html%'",
         [],
     ).ok();
             if let Ok(mut stmt) = conn.prepare(
@@ -4421,20 +4765,20 @@ let client = &http.client;
 
         let searx_resp = match client.get(&searx_url).send().await {
             Ok(r) => {
-                dlog!("SearXNG status: {}", r.status());
+                eprintln!("SearXNG status: {}", r.status());
                 r.text().await.map_err(|e| e.to_string())?
             },
             Err(e) => {
-                dlog!("SearXNG fetch error: {}", e);
+                eprintln!("SearXNG fetch error: {}", e);
                 if let Some(engine_url) = external_search_url(&app, &query).or_else(|| ddg_web_url(&query)) {
-                    dlog!("SearXNG unreachable, redirecting tab to {}", engine_url);
+                    eprintln!("SearXNG unreachable, redirecting tab to {}", engine_url);
                     let _ = webview.navigate(engine_url);
                     return Ok(Vec::new());
                 }
                 return Err(e.to_string());
             }
         };
-        dlog!("SearXNG resp preview: {:.300}", searx_resp);
+        eprintln!("SearXNG resp preview: {:.300}", searx_resp);
 
         if let Ok(json) = serde_json::from_str::<serde_json::Value>(&searx_resp) {
             if let Some(results) = json["results"].as_array() {
@@ -4451,10 +4795,10 @@ let client = &http.client;
         match hidden_browser_web_search(&app, &query, page_num).await {
             Ok(r) => web_results = r,
             Err(e) => {
-                dlog!("Web search failed: {}", e);
+                eprintln!("Web search failed: {}", e);
                 if e.contains("challenge") || e.contains("cooling down") {
                     if let Some((eng, u)) = blocked_engine_url(&query) {
-                        dlog!("{} is showing a CAPTCHA, opening {} in the tab", eng, u);
+                        eprintln!("{} is showing a CAPTCHA, opening {} in the tab", eng, u);
                         engine_unblock(eng);
                         let _ = webview.navigate(u);
                         return Ok(Vec::new());
@@ -4467,6 +4811,9 @@ let client = &http.client;
 
     let mut seen = std::collections::HashSet::new();
     let mut all: Vec<SearchResult> = Vec::new();
+    // Local index matches are not paged, so they only belong on page 1; on later pages they were repeated verbatim
+    // (and filled the page whenever the web engine returned nothing), making every page look the same.
+    let local_results = if page_num > 1 { Vec::new() } else { local_results };
     for r in web_results.into_iter().chain(local_results.into_iter()) {
         if seen.insert(r.url.clone()) {
             all.push(r);
@@ -4594,9 +4941,9 @@ async fn load_offline_page(
 
     let encoded_url: String = url::form_urlencoded::byte_serialize(url.as_bytes()).collect();
     #[cfg(webkit)]
-    let archive_url = format!("taux-archive://localhost/{}", encoded_url);
+    let archive_url = format!("quark-archive://localhost/{}", encoded_url);
     #[cfg(not(webkit))]
-    let archive_url = format!("http://taux-archive.localhost/{}", encoded_url);
+    let archive_url = format!("http://quark-archive.localhost/{}", encoded_url);
 
     let active_tab_id = *tab_state.active.lock().unwrap();
     let label = format!("tab-{}", active_tab_id);
@@ -4684,7 +5031,7 @@ async fn get_image_results(app: tauri::AppHandle, _webview: tauri::Webview, http
         return match ddg_images_via_webview(&app, &query, page_num).await {
             Ok(r) => Ok(r),
             Err(e) => {
-                dlog!("DDG image fetch failed: {}", e);
+                eprintln!("DDG image fetch failed: {}", e);
                 Err(e)
             }
         };
@@ -4697,11 +5044,11 @@ async fn get_image_results(app: tauri::AppHandle, _webview: tauri::Webview, http
 
     let searx_resp = match client.get(&searx_url).send().await {
         Ok(r) => {
-            dlog!("SearXNG (images) status: {}", r.status());
+            eprintln!("SearXNG (images) status: {}", r.status());
             r.text().await.map_err(|e| e.to_string())?
         }
         Err(e) => {
-            dlog!("SearXNG (images) fetch error: {}", e);
+            eprintln!("SearXNG (images) fetch error: {}", e);
             return Err(e.to_string());
         }
     };
@@ -4923,7 +5270,7 @@ async fn download_image(
                 .collect::<String>()
         })
         .filter(|f| !f.trim().is_empty())
-        .unwrap_or_else(|| "taux-image".to_string());
+        .unwrap_or_else(|| "quark-image".to_string());
     let base_name = base_name.trim();
 
     let mut path = downloads_dir.join(format!("{}.{}", base_name, ext));
@@ -4981,13 +5328,13 @@ async fn get_favicon(state: tauri::State<'_, HttpState>, domain: String) -> Resu
 
 #[tauri::command]
 async fn download_url(app: tauri::AppHandle, url: String, suggested_name: Option<String>) -> Result<(), String> {
-    dlog!("[QB_DEBUG] download_url command invoked: url={} suggested_name={:?}", url, suggested_name);
+    eprintln!("[QB_DEBUG] download_url command invoked: url={} suggested_name={:?}", url, suggested_name);
     let parsed = url::Url::parse(&url).map_err(|e| {
-        dlog!("[QB_DEBUG] download_url: URL parse failed: {}", e);
+        eprintln!("[QB_DEBUG] download_url: URL parse failed: {}", e);
         e.to_string()
     })?;
     if parsed.scheme() != "http" && parsed.scheme() != "https" {
-        dlog!("[QB_DEBUG] download_url: rejected non-http(s) scheme: {}", parsed.scheme());
+        eprintln!("[QB_DEBUG] download_url: rejected non-http(s) scheme: {}", parsed.scheme());
         return Err("download_url only supports http/https".to_string());
     }
 
@@ -4997,7 +5344,7 @@ async fn download_url(app: tauri::AppHandle, url: String, suggested_name: Option
         .filter(|n| n != "download")
         .unwrap_or_else(|| derive_download_filename(&parsed));
 
-    dlog!("[QB_DEBUG] download_url: spawning start_download, filename={}", filename);
+    eprintln!("[QB_DEBUG] download_url: spawning start_download, filename={}", filename);
     tauri::async_runtime::spawn(start_download(app, url, filename));
     Ok(())
 }
@@ -5155,7 +5502,7 @@ async fn get_ai_chat(http: tauri::State<'_, HttpState>, messages: Vec<ChatMessag
     let mut msgs: Vec<serde_json::Value> = vec![
         serde_json::json!({
             "role": "system",
-            "content": "You are Charm, an AI assistant built into the TauX. You are helpful, concise, and knowledgeable. Never refer to yourself as GPT, OpenAI, or any other AI — you are Charm. Keep responses focused and clear."
+            "content": "You are Charm, an AI assistant built into the Quark Browser. You are helpful, concise, and knowledgeable. Never refer to yourself as GPT, OpenAI, or any other AI — you are Charm. Keep responses focused and clear."
         })
     ];
     msgs.extend(messages.iter().map(|m| {
@@ -5179,7 +5526,7 @@ async fn get_ai_chat(http: tauri::State<'_, HttpState>, messages: Vec<ChatMessag
             .post("https://openrouter.ai/api/v1/chat/completions")
             .header("Authorization", format!("Bearer {}", api_key))
             .header("Content-Type", "application/json")
-            .header("HTTP-Referer", "https://tauxbrowser.app")
+            .header("HTTP-Referer", "https://quarkbrowser.app")
             .json(&body)
             .send().await
         {
@@ -5193,7 +5540,7 @@ async fn get_ai_chat(http: tauri::State<'_, HttpState>, messages: Vec<ChatMessag
             Err(e) => { errors.push(format!("{}: bad response body: {}", model, e)); continue; }
         };
 
-        dlog!("AI chat response ({}): {}", model, resp);
+        eprintln!("AI chat response ({}): {}", model, resp);
 
         if let Some(err_msg) = resp["error"]["message"].as_str() {
             errors.push(format!("{} ({}): {}", model, status, err_msg));
@@ -5243,7 +5590,7 @@ async fn get_ai_answer(http: tauri::State<'_, HttpState>, query: String, context
             .post("https://openrouter.ai/api/v1/chat/completions")
             .header("Authorization", format!("Bearer {}", api_key))
             .header("Content-Type", "application/json")
-            .header("HTTP-Referer", "https://tauxbrowser.app")
+            .header("HTTP-Referer", "https://quarkbrowser.app")
             .json(&body)
             .send().await
         {
@@ -5257,7 +5604,7 @@ async fn get_ai_answer(http: tauri::State<'_, HttpState>, query: String, context
             Err(e) => { errors.push(format!("{}: bad response body: {}", model, e)); continue; }
         };
 
-        dlog!("OpenRouter response ({}): {}", model, resp);
+        eprintln!("OpenRouter response ({}): {}", model, resp);
 
         if let Some(err_msg) = resp["error"]["message"].as_str() {
             errors.push(format!("{} ({}): {}", model, status, err_msg));
@@ -5293,8 +5640,13 @@ async fn focus_me(app: tauri::AppHandle, webview: tauri::Webview) {
     let app2 = app.clone();
     let _ = app.run_on_main_thread(move || {
         if let Some(wv) = app2.get_webview(&label) {
-            let r = wv.set_focus();
-            dlog!(">>> TAUX_FOCUS: focus_me label={} ok={}", label, r.is_ok());
+            let skip_native = label == "system-monitor"
+                && app2.get_webview_window("system-monitor").and_then(|w| w.is_focused().ok()).unwrap_or(false);
+            let r = if skip_native { Ok(()) } else { wv.set_focus() };
+            eprintln!(">>> QUARK_FOCUS: focus_me label={} ok={}", label, r.is_ok());
+            if qb_is_secondary_webview(&app2, &label) {
+                qb_cef_focus(&wv);
+            }
         }
     });
 }

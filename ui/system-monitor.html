@@ -4,9 +4,12 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>System Usage Monitor</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700&display=swap" rel="stylesheet">
     <style>
         :root {
-            --mono-font: "Courier New", "Courier", "Liberation Mono", "DejaVu Sans Mono", "Consolas", monospace;
+            --mono-font: "DM Sans", system-ui, -apple-system, "Segoe UI", "Helvetica Neue", Arial, sans-serif;
         }
         * { 
             box-sizing: border-box; 
@@ -30,14 +33,14 @@
             font-size: 13px;
             color: #999999;
             letter-spacing: 1px;
-            text-transform: uppercase;
             padding: 14px 16px 10px 16px;
             border-bottom: 1px solid #333333;
             flex: 0 0 auto;
             display: flex;
             align-items: center;
             justify-content: space-between;
-            gap: 10px;
+            flex-wrap: wrap;
+            gap: 6px 10px;
         }
         .sm-exclude-self {
             display: flex;
@@ -49,25 +52,24 @@
             color: #888888;
             white-space: nowrap;
             cursor: pointer;
-            padding: 4px 8px;
-            border-radius: 3px;
-            background: #141414;
-            transition: color 0.15s ease, background-color 0.15s ease;
+            padding: 4px 4px;
+            background: none;
+            transition: color 0.15s ease;
         }
         .sm-exclude-self:hover {
             color: #aaaaaa;
         }
         .sm-exclude-self.is-active {
-            background: #242424;
             color: #d4d4d4;
         }
         .sm-exclude-self input[type="checkbox"] {
-            position: absolute;
-            opacity: 0;
-            width: 0;
-            height: 0;
-            pointer-events: none;
+            margin: 0;
+            width: 13px;
+            height: 13px;
+            accent-color: #b0b0b0;
+            cursor: pointer;
         }
+        .sm-exclude-self .sm-toggle-track { display: none; }
         .sm-toggle-track {
             position: relative;
             flex: 0 0 auto;
@@ -100,9 +102,37 @@
             outline: 1px solid #777777;
             outline-offset: 1px;
         }
+        .sm-gear-wrap { position: relative; }
+        #sm-pause-btn { margin-left: auto; flex: 0 0 auto; }
+        .sm-search:not(.sm-view-hidden) ~ #sm-pause-btn { margin-left: 0; }
+        .sm-gear-btn {
+            display: flex; align-items: center; justify-content: center;
+            width: 24px; height: 24px; padding: 0;
+            background: #141414; border: none; border-radius: 3px;
+            color: #888888; cursor: pointer;
+            transition: color 0.15s ease, background-color 0.15s ease;
+        }
+        .sm-gear-btn:hover, .sm-gear-btn.is-open { color: #d4d4d4; background: #242424; }
+        .sm-gear-btn:focus-visible { outline: 1px solid #777777; outline-offset: 1px; }
+        .sm-gear-btn svg { width: 14px; height: 14px; display: block; }
+        .sm-gear-menu {
+            position: absolute; top: 30px; right: 0; z-index: 20;
+            min-width: 170px; padding: 8px 4px;
+            background: #1c1c1c; border: 1px solid #3a3a3a; border-radius: 6px;
+            box-shadow: 0 6px 18px rgba(0,0,0,0.5);
+            letter-spacing: 0;
+        }
+        .sm-gear-heading { padding: 2px 10px 6px; font-size: 10px; color: #777777; }
+        .sm-gear-item {
+            display: flex; align-items: center; gap: 8px;
+            padding: 5px 10px; font-size: 12px; color: #c8c8c8; cursor: pointer; border-radius: 3px;
+        }
+        .sm-gear-item:hover { background: #262626; }
+        .sm-gear-item input { margin: 0; accent-color: #b0b0b0; cursor: pointer; }
         #system-monitor-scroll {
             flex: 1 1 auto;
             min-height: 0; /* required for a flex child to actually scroll */
+            overflow-x: hidden;
             overflow-y: scroll; /* always reserve the scrollbar's space so
                                     canvases don't get a layout shift later
                                     when a row (e.g. GPU) is added */
@@ -120,26 +150,43 @@
             flex-direction: column;
             gap: 20px;
         }
-        .sm-row { display: flex; flex-direction: column; }
+        .sm-row { display: flex; flex-direction: column; min-width: 0; }
+        /* Grid layout: graphs sit side by side (two columns, one when the window is narrow). */
+        body.sm-grid #system-monitor-rows,
+        body.sm-grid .sm-session-block {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+            gap: 20px 18px;
+        }
+        body.sm-grid #system-monitor-session-rows { display: block; }
+        body.sm-grid .sm-graph { height: 150px; }
+        body.sm-grid .sm-gpu-unavailable { grid-column: 1 / -1; margin-top: 0; }
         .sm-label {
             display: flex;
             justify-content: space-between;
             font-size: 11px;
             color: #888888;
             margin-bottom: 6px;
-            text-transform: uppercase;
             letter-spacing: 0.5px;
         }
+        .sm-seg { display: inline-flex; margin-left: 10px; padding: 2px; background: #141414; border: 1px solid #3a3a3a; border-radius: 999px; vertical-align: middle; }
+        .sm-seg-btn { padding: 1px 11px; font-size: 10.5px; font-weight: 500; letter-spacing: 0.3px; line-height: 15px; color: #888888;
+            background: transparent; border: none; border-radius: 999px; cursor: pointer;
+            transition: color 0.15s ease, background-color 0.15s ease; }
+        .sm-seg-btn:hover { color: #d4d4d4; }
+        .sm-seg-btn.is-on { color: #f0f0f0; background: #3a3a3a; }
+        .sm-seg-btn:focus-visible { outline: 1px solid #777777; outline-offset: 1px; }
+        .sm-dot { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 7px; }
         .sm-value {
             color: #bbbbbb;
         }
         .sm-graph {
+            cursor: crosshair;
             width: 100%;
             height: 190px;
             display: block;
-            background: #141414;
-            border: 1px solid #3a3a3a;
-            border-radius: 0;
+            background: none;
+            border: none;
         }
         .sm-sessionbar { overflow-x: auto; }
         .sm-sessionbar::-webkit-scrollbar { height: 0; }
@@ -168,7 +215,6 @@
             color: #777777;
             font-size: 11px;
             letter-spacing: 0.5px;
-            text-transform: uppercase;
             padding: 9px 0 8px 0;
             cursor: pointer;
             transition: color 0.15s ease, border-color 0.15s ease;
@@ -183,16 +229,27 @@
         }
         .sm-tab-head, .sm-tab-row {
             display: grid;
-            /* ID, PID, Tab, CPU, RAM, Swap, Disk, End */
-            grid-template-columns: 30px 56px minmax(0, 1fr) 52px 66px 66px 76px 46px;
+            /* ID, PID, Tab, CPU, RAM, Swap, Disk read, Disk write, End */
+            grid-template-columns: var(--sm-cols, minmax(0, 30px) minmax(0, 56px) minmax(80px, 1fr) minmax(0, 52px) minmax(0, 66px) minmax(0, 66px) minmax(0, 72px) minmax(0, 72px) minmax(0, 72px) minmax(0, 72px) minmax(0, 46px));
             gap: 8px;
-            padding: 6px 10px;
-            font-size: 11px;
+            padding: 7px 10px;
+            font-size: 12.5px;
+            font-weight: 500;
         }
+        /* Columns hidden through the gear menu (ID = 1st, PID = 2nd, CPU = 4th, RAM = 5th, Swap = 6th, Disk read = 7th, Disk write = 8th) */
+        .sm-tab-table.hide-id > * > :nth-child(1),
+        .sm-tab-table.hide-pid > * > :nth-child(2),
+        .sm-tab-table.hide-cpu > * > :nth-child(4),
+        .sm-tab-table.hide-ram > * > :nth-child(5),
+        .sm-tab-table.hide-swap > * > :nth-child(6),
+        .sm-tab-table.hide-diskr > * > :nth-child(7),
+        .sm-tab-table.hide-diskw > * > :nth-child(8),
+        .sm-tab-table.hide-netd > * > :nth-child(9),
+        .sm-tab-table.hide-netu > * > :nth-child(10) { display: none; }
         .sm-tab-head {
-            font-size: 10px;
-            color: #666666;
-            text-transform: uppercase;
+            font-size: 11px;
+            font-weight: 700;
+            color: #777777;
             letter-spacing: 0.5px;
             border-bottom: 1px solid #333333;
         }
@@ -204,20 +261,20 @@
         .sm-tab-row.is-active { background: #1f1f1f; color: #e0e0e0; }
         .sm-tab-row.is-idle { color: #666666; }
         .sm-tab-row.is-other { color: #888888; border-top: 1px solid #333333; }
-        .sm-tab-row.is-session { background: #202020; color: #d4d4d4; border-top: 1px solid #333333; border-bottom: 1px solid #2a2a2a; }
+        .sm-tab-row.is-session { font-weight: 700; background: #202020; color: #d4d4d4; border-top: 1px solid #333333; border-bottom: 1px solid #2a2a2a; }
         .sm-tab-row.is-session .sm-tab-icon { display: none; }
-        .sm-tab-row.is-session .sm-tab-text { text-transform: uppercase; letter-spacing: 0.5px; }
+        .sm-tab-row.is-session .sm-tab-text { letter-spacing: 0.5px; }
         .sm-tab-head + .sm-tab-row.is-session { border-top: none; }
-        .sm-tab-row.is-renderer { background: #1b1b1b; color: #c4c4c4; border-top: 1px solid #2c2c2c; }
+        .sm-tab-row.is-renderer { font-weight: 700; background: #1b1b1b; color: #c4c4c4; border-top: 1px solid #2c2c2c; }
         .sm-tab-row.is-renderer .sm-tab-icon { display: none; }
         .sm-tab-row.is-renderer .sm-tab-text { letter-spacing: 0.3px; }
         .sm-tab-row.is-member .sm-tab-name { padding-left: 14px; }
         .sm-tab-row.is-member .sm-tab-num { color: #666666; }
         .sm-tab-row.is-member .sm-tab-end { opacity: 0.8; }
-        .sm-title-right { display: flex; align-items: center; gap: 8px; }
+        .sm-title-right { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 4px 8px; }
         .sm-tab-row.is-renderer { cursor: pointer; user-select: none; }
         .sm-tab-row.is-renderer:hover { background: #202020; }
-        .sm-tab-row.is-sub { color: #6a6a6a; padding-top: 3px; padding-bottom: 3px; font-size: 10.5px; }
+        .sm-tab-row.is-sub { color: #6a6a6a; padding-top: 4px; padding-bottom: 4px; font-size: 11.5px; }
         .sm-tab-row.is-sub .sm-tab-icon { display: none; }
         .sm-tab-row.is-sub .sm-tab-name { padding-left: 14px; }
         .sm-tab-name {
@@ -239,12 +296,11 @@
             border-radius: 2px;
         }
         .sm-tab-row.is-idle .sm-tab-icon { opacity: 0.45; }
-        .sm-tab-id { color: #666666; white-space: nowrap; }
+        .sm-tab-id { color: #666666; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
         .sm-tab-badge {
             flex: 0 0 auto;
             font-size: 8.5px;
             letter-spacing: 0.5px;
-            text-transform: uppercase;
             padding: 0 4px;
             border: 1px solid #444444;
             border-radius: 2px;
@@ -261,19 +317,65 @@
         .sm-tab-end {
             width: 100%;
             background: none;
-            border: 1px solid #444444;
+            border: none;
             color: #888888;
-            font-size: 10px;
-            padding: 1px 0;
+            font-size: 13px;
+            line-height: 14px;
+            padding: 0;
             cursor: pointer;
             text-align: center;
             transition: color 0.15s ease, border-color 0.15s ease;
         }
-        .sm-tab-end:hover { color: #dddddd; border-color: #777777; }
-        .sm-tab-end.is-confirm { color: #e0a0a0; border-color: #a05050; }
+        .sm-tab-end:hover { color: #dddddd; }
+        .sm-tab-end.is-confirm { color: #e07070; }
         .sm-tab-end:disabled { opacity: 0.5; cursor: default; }
-        .sm-tab-num { text-align: right; white-space: nowrap; }
+        .sm-tab-num { text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
         .sm-tab-row.is-ctx-target { outline: 1px solid #555555; outline-offset: -1px; }
+        .sm-th-heading { font-size: 11px; color: #888888; letter-spacing: 0.5px; margin: 0 0 8px 0; display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+        .sm-th-heading .sm-th-sub { color: #666666; letter-spacing: 0; }
+        .sm-th-section + .sm-th-section { margin-top: 20px; }
+        .sm-core-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px 14px; }
+        .sm-core { min-width: 0; }
+        .sm-core-label { display: flex; justify-content: space-between; gap: 6px; font-size: 11.5px; font-weight: 500; color: #bbbbbb; margin-bottom: 4px; white-space: nowrap; }
+        .sm-core-label .sm-core-b { color: #777777; font-weight: 500; }
+        .sm-core-bar { position: relative; height: 10px; background: #0d0d0d; border: 1px solid #3a3a3a; }
+        .sm-core-fill, .sm-core-browser { position: absolute; left: 0; top: 0; bottom: 0; }
+        .sm-core-fill { background: #4a4a4a; }
+        .sm-core-browser { background: #58bfd0; }
+        .sm-th-note { padding: 8px 10px; font-size: 11px; color: #a05050; }
+        .sm-th-table .sm-tab-row { cursor: default; }
+        .sm-ctx { position: fixed; z-index: 60; min-width: 190px; padding: 4px; background: #1c1c1c; border: 1px solid #3a3a3a; border-radius: 6px; box-shadow: 0 6px 18px rgba(0,0,0,0.5); }
+        .sm-ctx-item { display: block; width: 100%; text-align: left; padding: 6px 10px; font-size: 12px; color: #c8c8c8; background: none; border: none; border-radius: 3px; cursor: pointer; }
+        .sm-ctx-item:hover:not(:disabled) { background: #262626; color: #ffffff; }
+        .sm-ctx-item:disabled { color: #555555; cursor: default; }
+        .sm-ctx-sep { height: 1px; margin: 4px 2px; background: #333333; }
+        #sm-tooltip {
+            position: fixed;
+            display: none;
+            z-index: 50;
+            pointer-events: none;
+            padding: 5px 9px;
+            background: #1c1c1c;
+            border: 1px solid #555555;
+            border-radius: 4px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.5);
+            white-space: nowrap;
+            line-height: 1.35;
+        }
+        #sm-tooltip .tt-rows { display: block; margin-top: 5px; padding-top: 5px; border-top: 1px solid #333333; }
+        #sm-tooltip .tt-rows:empty { display: none; }
+        #sm-tooltip .tt-row { display: flex; align-items: center; gap: 7px; font-size: 11px; font-weight: 500; color: #b0b0b0; line-height: 1.6; }
+        #sm-tooltip .tt-row.is-active { color: #ffffff; font-weight: 700; }
+        #sm-tooltip .tt-sw { flex: 0 0 auto; width: 8px; height: 8px; border-radius: 2px; }
+        #sm-tooltip .tt-name { flex: 1 1 auto; max-width: 210px; overflow: hidden; text-overflow: ellipsis; }
+        #sm-tooltip .tt-num { flex: 0 0 auto; margin-left: 14px; color: inherit; font-variant-numeric: tabular-nums; }
+        .sm-legend { display: flex; flex-wrap: wrap; gap: 3px 14px; margin-top: 7px; font-size: 11px; color: #999999; min-height: 0; }
+        .sm-legend:empty { display: none; }
+        .sm-legend-item { display: flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; }
+        .sm-legend-sw { flex: 0 0 auto; width: 8px; height: 8px; border-radius: 2px; }
+        .sm-legend-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        #sm-tooltip .tt-val { display: block; font-size: 13px; font-weight: 700; color: #e8e8e8; }
+        #sm-tooltip .tt-time { display: block; font-size: 11px; font-weight: 500; color: #999999; }
         #sm-note {
             position: fixed;
             left: 16px;
@@ -287,17 +389,33 @@
             border: 1px solid #5a3a3a;
         }
         .sm-tab-empty { padding: 8px 10px; font-size: 11px; color: #666666; }
+        .sm-search {
+            margin-left: auto;
+            width: 150px;
+            background: #141414;
+            color: #c8c8c8;
+            border: 1px solid #3a3a3a;
+            border-radius: 999px;
+            padding: 3px 12px;
+            font-size: 11px;
+            text-transform: none;
+            letter-spacing: 0;
+            outline: none;
+        }
+        .sm-search::placeholder { color: #666666; }
+        .sm-search:focus { border-color: #777777; }
         #system-monitor-summary {
             flex: 0 0 auto;
             display: flex;
-            gap: 24px;
-            padding: 10px 16px;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 6px 24px;
+            padding: 7px 16px;
             border-bottom: 1px solid #333333;
             font-size: 11px;
         }
         .sm-summary-item {
             color: #888888;
-            text-transform: uppercase;
             letter-spacing: 0.5px;
         }
         .sm-summary-item span {
@@ -319,30 +437,47 @@
                 <span class="sm-toggle-track"><span class="sm-toggle-thumb"></span></span>
                 <span>Exclude monitor</span>
             </label>
+            <div class="sm-gear-wrap">
+                <button type="button" class="sm-gear-btn" id="sm-gear-btn" title="Choose which table columns to show" aria-haspopup="true" aria-expanded="false">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h0a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h0a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v0a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+                </button>
+                <div class="sm-gear-menu sm-view-hidden" id="sm-gear-menu" role="menu"></div>
+            </div>
         </div>
     </div>
     <div class="sm-nav sm-sessionbar sm-view-hidden" id="sm-sessionbar"></div>
     <div class="sm-nav">
         <button type="button" class="sm-nav-btn is-active" id="sm-nav-usage">Usage</button>
         <button type="button" class="sm-nav-btn" id="sm-nav-processes">Processes</button>
+        <button type="button" class="sm-nav-btn" id="sm-nav-threads" title="Per-core load and the browser's busiest CPU threads">Threads</button>
     </div>
     <div id="system-monitor-summary">
         <div class="sm-summary-item">CPU <span id="sm-summary-cpu-value">--</span></div>
-        <div class="sm-summary-item" title="PSS: shared memory is split between processes, not counted once per process">RAM <span id="sm-summary-ram-value">--</span></div>
-        <div class="sm-summary-item">Disk <span id="sm-summary-disk-value">--</span></div>
+        <div class="sm-summary-item" title="Memory used by the browser's processes">RAM <span id="sm-summary-ram-value">--</span></div>
+        <div class="sm-summary-item">Disk read <span id="sm-summary-diskr-value">--</span></div>
+        <div class="sm-summary-item">Disk write <span id="sm-summary-diskw-value">--</span></div>
+        <div class="sm-summary-item" title="Whole-machine network rate (download / upload)">Speed <span id="sm-summary-net-value">--</span></div>
         <div class="sm-summary-item" title="Open browser windows, each shown as its own session">Sessions <span id="sm-summary-sessions-value">--</span></div>
+        <input type="text" id="sm-search" class="sm-search sm-view-hidden" placeholder="Search tabs..." spellcheck="false" autocomplete="off">
+        <button type="button" class="sm-gear-btn" id="sm-pause-btn" title="Pause the graphs (data keeps being collected)" aria-pressed="false"></button>
     </div>
     <div id="system-monitor-scroll">
         <div id="system-monitor-rows"><div class="sm-loading">Loading...</div></div>
         <div id="system-monitor-session-rows" class="sm-view-hidden"></div>
         <div id="system-monitor-tabs" class="sm-view-hidden"></div>
+        <div id="system-monitor-threads" class="sm-view-hidden"></div>
     </div>
 
     <div id="sm-note"></div>
+    <div id="sm-tooltip"><span class="tt-val"></span><span class="tt-time"></span><span class="tt-rows"></span></div>
 
     <script>
-        const POLL_INTERVAL_SEC = 3;
-        const GRAPH_CAPACITY = 60; // ~90s of history at a 1.5s poll interval
+        const POLL_INTERVAL_SEC = 1; // matches the setInterval at the bottom
+        // Graph time window (seconds), chosen in the gear menu. One sample per poll.
+        const SM_WINDOW_MIN = 1, SM_WINDOW_MAX = 60; // minutes
+        const WINDOW_SETTING_KEY = 'sysmon_time_window';
+        let smWindowSec = 60;
+        let GRAPH_CAPACITY = 60;
         const CHART_PAD = { top: 12, right: 6, bottom: 16, left: 32 };
         const metrics = {}; // id -> { history, color, canvas, ctx, valueEl }
         let initialized = false;
@@ -356,6 +491,8 @@
         const navProcesses = document.getElementById('sm-nav-processes');
         const viewUsage = document.getElementById('system-monitor-rows');
         const viewProcesses = document.getElementById('system-monitor-tabs');
+        const navThreads = document.getElementById('sm-nav-threads');
+        const viewThreads = document.getElementById('system-monitor-threads');
 
         const viewSessionUsage = document.getElementById('system-monitor-session-rows');
         const sessionBar = document.getElementById('sm-sessionbar');
@@ -365,10 +502,12 @@
         function showView(name) {
             smCurrentView = name;
             smApplyScope();
+            if (name === 'threads') smRenderThreads();
             document.getElementById('system-monitor-scroll').scrollTop = 0;
         }
         navUsage.addEventListener('click', () => showView('usage'));
         navProcesses.addEventListener('click', () => showView('processes'));
+        navThreads.addEventListener('click', () => showView('threads'));
 
         function setExcludeSelfUI(value) {
             excludeSelf = value;
@@ -393,6 +532,390 @@
                 .catch((err) => console.error('Failed to save exclude-self setting:', err));
         });
 
+        // ---- Which Processes-table columns are shown (gear menu). Graphs are not affected. ----
+        const SM_COLUMN_OPTIONS = [
+            ['id', 'Tab ID'],
+            ['pid', 'Process ID'],
+            ['cpu', 'CPU'],
+            ['ram', 'RAM'],
+            ['swap', 'Swap'],
+            ['diskr', 'Disk read'],
+            ['diskw', 'Disk write'],
+            ['netd', 'Download speed'],
+            ['netu', 'Upload speed'],
+        ];
+        const COLUMNS_SETTING_KEY = 'sysmon_hidden_columns';
+        let smHiddenCols = new Set();
+
+        // Grid widths in column order; the key says which gear option controls that column.
+        const SM_TABLE_COLS = [['minmax(0, 30px)', 'id'], ['minmax(0, 56px)', 'pid'], ['minmax(80px, 1fr)', null], ['minmax(0, 52px)', 'cpu'],
+                               ['minmax(0, 66px)', 'ram'], ['minmax(0, 66px)', 'swap'], ['minmax(0, 72px)', 'diskr'],
+                               ['minmax(0, 72px)', 'diskw'], ['minmax(0, 72px)', 'netd'], ['minmax(0, 72px)', 'netu'], ['minmax(0, 46px)', null]];
+        function smApplyTableColumns() {
+            if (!smTable) return;
+            SM_COLUMN_OPTIONS.forEach(([k]) => smTable.classList.toggle('hide-' + k, smHiddenCols.has(k)));
+            smTable.style.setProperty('--sm-cols', SM_TABLE_COLS.filter(([, k]) => !k || !smHiddenCols.has(k)).map(([w]) => w).join(' '));
+        }
+
+        function smApplyColumnVisibility() {
+            smApplyTableColumns();
+            for (const [k, cb] of smGraphChecks) cb.checked = !smHiddenCols.has(k);
+        }
+
+        const smGraphChecks = new Map();
+        let smWindowInput = null;
+        // "Advanced graph": colour bands per process (on) vs the plain single-area graph (off, default).
+        const ADVANCED_SETTING_KEY = 'sysmon_advanced_graph';
+        let smAdvanced = false;
+        let smAdvancedCb = null;
+        // "Grid layout": graphs in columns instead of one row each.
+        const GRID_SETTING_KEY = 'sysmon_grid_layout';
+        let smGridCb = null;
+        // CPU graph "Cores" view: one line per logical CPU instead of the browser total.
+        const CPU_CORES_SETTING_KEY = 'sysmon_cpu_cores';
+        let smCpuCores = false;
+        let smCoresWarned = false;
+
+        // RAM graph "PSS / RSS / USS" switch. The backend measures whichever one is picked here.
+        const MEM_MODE_SETTING_KEY = 'sysmon_mem_mode';
+        const SM_MEM_MODES = {
+            pss: ['PSS', 'Shared memory is split between the processes that use it, so the total is what closing the browser would free'],
+            rss: ['RSS', 'Everything resident in RAM, shared pages counted in full by every process (what ps and Task Manager show), so the total can be much higher'],
+            uss: ['USS', 'Only memory that belongs to one process alone. Shared pages are left out, so the total is the lowest'],
+        };
+        let smMemMode = 'pss';
+        let smNetWarned = false;
+        const SM_CORE_COLORS = ['#3987e5', '#d95926', '#199e70', '#c98500', '#d55181', '#0ca30c', '#9085e9', '#e66767']; // the 8 categorical dark-mode hues
+        const smGearBtn = document.getElementById('sm-gear-btn');
+        const smGearMenu = document.getElementById('sm-gear-menu');
+        (function buildGearMenu() {
+            const h = document.createElement('div');
+            h.className = 'sm-gear-heading';
+            h.textContent = 'Show columns';
+            smGearMenu.appendChild(h);
+            SM_COLUMN_OPTIONS.forEach(([key, text]) => {
+                const label = document.createElement('label');
+                label.className = 'sm-gear-item';
+                const cb = document.createElement('input');
+                cb.type = 'checkbox';
+                cb.checked = true;
+                cb.addEventListener('change', () => {
+                    if (cb.checked) smHiddenCols.delete(key); else smHiddenCols.add(key);
+                    smApplyColumnVisibility();
+                    try {
+                        window.__TAURI__.core.invoke('save_setting', { key: COLUMNS_SETTING_KEY, value: Array.from(smHiddenCols).join(',') })
+                            .catch((err) => console.error('Failed to save graph settings:', err));
+                    } catch (_) {}
+                });
+                label.append(cb, document.createTextNode(text));
+                smGearMenu.appendChild(label);
+                smGraphChecks.set(key, cb);
+            });
+            const h2 = document.createElement('div');
+            h2.className = 'sm-gear-heading';
+            h2.style.paddingTop = '8px';
+            h2.textContent = 'Time window';
+            smGearMenu.appendChild(h2);
+            const row = document.createElement('label');
+            row.className = 'sm-gear-item';
+            const inp = document.createElement('input');
+            inp.type = 'number';
+            inp.min = String(SM_WINDOW_MIN);
+            inp.max = String(SM_WINDOW_MAX);
+            inp.step = '1';
+            inp.value = String(smWindowSec / 60);
+            inp.style.cssText = 'width:52px;padding:2px 4px;background:#141414;color:#c8c8c8;border:1px solid #3a3a3a;border-radius:3px;font-size:12px;outline:none;';
+            inp.addEventListener('focus', () => { inp.style.borderColor = '#777777'; });
+            inp.addEventListener('blur', () => { inp.style.borderColor = '#3a3a3a'; });
+            const clampMin = (v) => Math.max(SM_WINDOW_MIN, Math.min(SM_WINDOW_MAX, Math.round(v)));
+            // Apply live while typing, but only for a valid in-range number (no clamping mid-typing).
+            inp.addEventListener('input', () => {
+                const v = parseInt(inp.value, 10);
+                if (v >= SM_WINDOW_MIN && v <= SM_WINDOW_MAX) smSetWindow(v * 60, true);
+            });
+            // On leaving the box, snap an empty/out-of-range value to the nearest allowed one.
+            inp.addEventListener('change', () => {
+                const v = parseInt(inp.value, 10);
+                const c = clampMin(isNaN(v) ? smWindowSec / 60 : v);
+                inp.value = String(c);
+                smSetWindow(c * 60, true);
+            });
+            row.append(document.createTextNode('Last'), inp, document.createTextNode('min'));
+            smGearMenu.appendChild(row);
+            smWindowInput = inp;
+
+            const h3 = document.createElement('div');
+            h3.className = 'sm-gear-heading';
+            h3.style.paddingTop = '8px';
+            h3.textContent = 'Graph style';
+            smGearMenu.appendChild(h3);
+            const advLabel = document.createElement('label');
+            advLabel.className = 'sm-gear-item';
+            advLabel.title = 'Split each graph into colour bands per process, with a per-process tooltip and legend';
+            const advCb = document.createElement('input');
+            advCb.type = 'checkbox';
+            advCb.checked = smAdvanced;
+            advCb.addEventListener('change', () => {
+                smSetAdvanced(advCb.checked, true);
+            });
+            advLabel.append(advCb, document.createTextNode('Advanced graph'));
+            smGearMenu.appendChild(advLabel);
+            smAdvancedCb = advCb;
+
+            const gridLabel = document.createElement('label');
+            gridLabel.className = 'sm-gear-item';
+            gridLabel.title = 'Show the graphs side by side in a grid instead of one per row';
+            const gridCb = document.createElement('input');
+            gridCb.type = 'checkbox';
+            gridCb.addEventListener('change', () => smSetGrid(gridCb.checked, true));
+            gridLabel.append(gridCb, document.createTextNode('Grid layout'));
+            smGearMenu.appendChild(gridLabel);
+            smGridCb = gridCb;
+        })();
+
+        function smSetGearOpen(open) {
+            smGearMenu.classList.toggle('sm-view-hidden', !open);
+            smGearBtn.classList.toggle('is-open', open);
+            smGearBtn.setAttribute('aria-expanded', String(open));
+        }
+        smGearBtn.addEventListener('click', (e) => { e.stopPropagation(); smSetGearOpen(smGearMenu.classList.contains('sm-view-hidden')); });
+        smGearMenu.addEventListener('click', (e) => e.stopPropagation());
+        document.addEventListener('click', () => smSetGearOpen(false));
+        document.addEventListener('keydown', (e) => { if (e.key === 'Escape') smSetGearOpen(false); });
+
+        async function loadColumnSettings() {
+            let saved = null;
+            try { saved = await window.__TAURI__.core.invoke('get_setting', { key: COLUMNS_SETTING_KEY }); } catch (_) { saved = null; }
+            smHiddenCols = new Set(typeof saved === 'string' && saved ? saved.split(',').filter((k) => SM_COLUMN_OPTIONS.some(([o]) => o === k)) : []);
+            smApplyColumnVisibility();
+        }
+
+        // Changes how much history the graphs show. Existing samples are kept (newest end),
+        // padded with gaps on the left when the window grows.
+        function smSetWindow(sec, persist) {
+            smWindowSec = sec;
+            GRAPH_CAPACITY = Math.max(2, Math.round(sec / POLL_INTERVAL_SEC));
+            for (const id in metrics) {
+                const m = metrics[id];
+                const h = m.history;
+                const fit = (arr) => arr.length >= GRAPH_CAPACITY
+                    ? arr.slice(arr.length - GRAPH_CAPACITY)
+                    : new Array(GRAPH_CAPACITY - arr.length).fill(null).concat(arr);
+                m.history = fit(h);
+                m.texts = fit(m.texts);
+                m.parts = fit(m.parts);
+                m.cores = fit(m.cores);
+                if (m.alt) Object.values(m.alt).forEach((set) => { set.history = fit(set.history); set.texts = fit(set.texts); set.parts = fit(set.parts); set.cores = fit(set.cores); });
+                if (m.frozen) { m.frozen.history = fit(m.frozen.history); m.frozen.texts = fit(m.frozen.texts); m.frozen.parts = fit(m.frozen.parts); m.frozen.cores = fit(m.frozen.cores); }
+                drawGraph(m);
+            }
+            if (smWindowInput && document.activeElement !== smWindowInput) smWindowInput.value = String(Math.round(sec / 60));
+            if (persist) {
+                try {
+                    window.__TAURI__.core.invoke('save_setting', { key: WINDOW_SETTING_KEY, value: String(sec) })
+                        .catch((err) => console.error('Failed to save time window:', err));
+                } catch (_) {}
+            }
+        }
+
+        // ---- Pause button: hold the graphs' picture; polling and data collection continue ----
+        let smPaused = false;
+        const smPauseBtn = document.getElementById('sm-pause-btn');
+        const SM_ICON_PAUSE = '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>';
+        const SM_ICON_PLAY = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l10-6.5a1 1 0 0 0 0-1.72l-10-6.5A1 1 0 0 0 8 5.5z"/></svg>';
+        function smSetPaused(on) {
+            smPaused = !!on;
+            const now = Date.now();
+            for (const id in metrics) {
+                const m = metrics[id];
+                if (smPaused) {
+                    m.frozen = { history: m.history.slice(), texts: m.texts.slice(), parts: m.parts.slice(), cores: m.cores.slice(), at: now };
+                } else {
+                    m.frozen = null;
+                    m.valueEl.textContent = m.lastValueText;
+                    drawGraph(m);
+                    smUpdateLegend(m);
+                }
+            }
+            smPauseBtn.innerHTML = smPaused ? SM_ICON_PLAY : SM_ICON_PAUSE;
+            smPauseBtn.classList.toggle('is-open', smPaused);
+            smPauseBtn.setAttribute('aria-pressed', String(smPaused));
+            smPauseBtn.title = smPaused ? 'Resume the graphs' : 'Pause the graphs (data keeps being collected)';
+        }
+        smPauseBtn.innerHTML = SM_ICON_PAUSE;
+        smPauseBtn.addEventListener('click', () => smSetPaused(!smPaused));
+
+        function smSetAdvanced(on, persist) {
+            smAdvanced = !!on;
+            if (smAdvancedCb) smAdvancedCb.checked = smAdvanced;
+            for (const id in metrics) { drawGraph(metrics[id]); smUpdateLegend(metrics[id]); }
+            if (!smAdvanced) smHideTip();
+            if (persist) {
+                try {
+                    window.__TAURI__.core.invoke('save_setting', { key: ADVANCED_SETTING_KEY, value: String(smAdvanced) })
+                        .catch((err) => console.error('Failed to save graph style:', err));
+                } catch (_) {}
+            }
+        }
+
+        function smSyncCoresButton() {
+            const m = metrics.cpu;
+            if (!m || !m.coreBtn) return;
+            m.coreBtn.total.classList.toggle('is-on', !smCpuCores);
+            m.coreBtn.cores.classList.toggle('is-on', smCpuCores);
+            m.coreBtn.total.setAttribute('aria-pressed', String(!smCpuCores));
+            m.coreBtn.cores.setAttribute('aria-pressed', String(smCpuCores));
+        }
+
+        function smSetCpuCores(on, persist) {
+            smCpuCores = !!on;
+            smSyncCoresButton();
+            const m = metrics.cpu;
+            if (m) { drawGraph(m); smUpdateLegend(m); }
+            smHideTip();
+            if (persist) {
+                try {
+                    window.__TAURI__.core.invoke('save_setting', { key: CPU_CORES_SETTING_KEY, value: String(smCpuCores) })
+                        .catch((err) => console.error('Failed to save CPU view:', err));
+                } catch (_) {}
+            }
+        }
+
+        async function loadCpuCoresSetting() {
+            let saved = null;
+            try { saved = await window.__TAURI__.core.invoke('get_setting', { key: CPU_CORES_SETTING_KEY }); } catch (_) { saved = null; }
+            smSetCpuCores(saved === 'true', false);
+        }
+
+        function smSyncMemButtons() {
+            Object.keys(metrics).forEach((k) => {
+                const m = metrics[k];
+                if (!m || !m.memBtn) return;
+                Object.keys(SM_MEM_MODES).forEach((mode) => {
+                    m.memBtn[mode].classList.toggle('is-on', smMemMode === mode);
+                    m.memBtn[mode].setAttribute('aria-pressed', String(smMemMode === mode));
+                });
+                if (m.memHintEl) m.memHintEl.title = SM_MEM_MODES[smMemMode][0] + ': ' + SM_MEM_MODES[smMemMode][1] + '. Graph scale: share of system RAM.';
+            });
+            const sum = document.getElementById('sm-summary-ram-value');
+            if (sum && sum.parentElement) sum.parentElement.title = SM_MEM_MODES[smMemMode][0] + ': ' + SM_MEM_MODES[smMemMode][1];
+        }
+
+        // The RAM graphs record PSS, RSS and USS side by side every second. The picked one lives in the metric's normal
+        // arrays (history, texts, parts, cores); the other two wait in metric.alt, so switching just swaps them.
+        function smNewSet() {
+            return {
+                history: new Array(GRAPH_CAPACITY).fill(null),
+                texts: new Array(GRAPH_CAPACITY).fill(null),
+                parts: new Array(GRAPH_CAPACITY).fill(null),
+                cores: new Array(GRAPH_CAPACITY).fill(null),
+            };
+        }
+
+        function pushAlt(m, mode, pct, valueText, parts) {
+            const set = m && m.alt && m.alt[mode];
+            if (!set) return;
+            set.history.shift(); set.history.push(pct === null || pct === undefined ? null : pct);
+            set.texts.shift(); set.texts.push(pct === null || pct === undefined ? null : valueText);
+            set.parts.shift(); set.parts.push(parts && parts.length ? parts : null);
+            set.cores.shift(); set.cores.push(null);
+        }
+
+        // The backend sends all three figures. This returns a copy of the stats in which the mem fields hold the given one,
+        // so the table, summary and graph code below it keep working on plain mem_mb / mem_used_mb / other_mem_mb.
+        const SM_MEM_KEYS = {
+            pss: { tab: 'mem_mb', used: 'mem_used_mb', other: 'other_mem_mb' },
+            rss: { tab: 'mem_rss_mb', used: 'mem_used_rss_mb', other: 'other_mem_rss_mb' },
+            uss: { tab: 'mem_uss_mb', used: 'mem_used_uss_mb', other: 'other_mem_uss_mb' },
+        };
+        function smStatsAs(stats, mode) {
+            if (mode === 'pss' || !SM_MEM_KEYS[mode]) return stats;
+            const k = SM_MEM_KEYS[mode];
+            const num = (v) => (typeof v === 'number' ? v : 0);
+            return Object.assign({}, stats, {
+                mem_used_mb: num(stats[k.used]),
+                other_mem_mb: num(stats[k.other]),
+                tabs: (stats.tabs || []).map((t) => Object.assign({}, t, { mem_mb: num(t[k.tab]) })),
+                other_breakdown: (stats.other_breakdown || []).map((b) => Object.assign({}, b, { mem_mb: num(b[k.tab]) })),
+            });
+        }
+
+        function smSetMemMode(mode, persist) {
+            if (!SM_MEM_MODES[mode]) mode = 'pss';
+            const prev = smMemMode;
+            smMemMode = mode;
+            if (mode !== prev) {
+                Object.keys(metrics).forEach((k) => {
+                    const m = metrics[k];
+                    if (!m || !m.memBtn || !m.alt) return;
+                    m.alt[prev] = { history: m.history, texts: m.texts, parts: m.parts, cores: m.cores };
+                    const n = m.alt[mode] || smNewSet();
+                    delete m.alt[mode];
+                    m.history = n.history; m.texts = n.texts; m.parts = n.parts; m.cores = n.cores;
+                    const last = m.texts[m.texts.length - 1];
+                    m.lastValueText = last || '--';
+                    if (m.frozen) {
+                        m.frozen = { history: m.history.slice(), texts: m.texts.slice(), parts: m.parts.slice(), cores: m.cores.slice(), at: Date.now() };
+                    } else {
+                        m.valueEl.textContent = m.lastValueText;
+                    }
+                });
+            }
+            smSyncMemButtons();
+            Object.keys(metrics).forEach((k) => { const m = metrics[k]; if (m && m.memBtn) { drawGraph(m); smUpdateLegend(m); } });
+            smHideTip();
+            if (persist) {
+                try {
+                    window.__TAURI__.core.invoke('save_setting', { key: MEM_MODE_SETTING_KEY, value: smMemMode })
+                        .catch((err) => console.error('Failed to save RAM view:', err));
+                } catch (_) {}
+            }
+        }
+
+        async function loadMemModeSetting() {
+            let saved = null;
+            try { saved = await window.__TAURI__.core.invoke('get_setting', { key: MEM_MODE_SETTING_KEY }); } catch (_) { saved = null; }
+            smSetMemMode(saved, false);
+        }
+
+        function smSetGrid(on, persist) {
+            document.body.classList.toggle('sm-grid', !!on);
+            if (smGridCb) smGridCb.checked = !!on;
+            // Canvases resize through the ResizeObserver; redraw once the new layout has settled.
+            requestAnimationFrame(() => { for (const id in metrics) resizeCanvas(metrics[id]); });
+            if (persist) {
+                try {
+                    window.__TAURI__.core.invoke('save_setting', { key: GRID_SETTING_KEY, value: String(!!on) })
+                        .catch((err) => console.error('Failed to save grid layout:', err));
+                } catch (_) {}
+            }
+        }
+
+        async function loadGridSetting() {
+            let saved = null;
+            try { saved = await window.__TAURI__.core.invoke('get_setting', { key: GRID_SETTING_KEY }); } catch (_) { saved = null; }
+            smSetGrid(saved === 'true', false);
+        }
+
+        async function loadAdvancedSetting() {
+            let saved = null;
+            try { saved = await window.__TAURI__.core.invoke('get_setting', { key: ADVANCED_SETTING_KEY }); } catch (_) { saved = null; }
+            smSetAdvanced(saved === 'true', false);
+        }
+
+        async function loadWindowSetting() {
+            let saved = null;
+            try { saved = await window.__TAURI__.core.invoke('get_setting', { key: WINDOW_SETTING_KEY }); } catch (_) { saved = null; }
+            const n = parseInt(saved, 10);
+            if (n >= SM_WINDOW_MIN * 60 && n <= SM_WINDOW_MAX * 60) smSetWindow(n, false);
+        }
+
+        function smFormatAgo(sec) {
+            if (sec < 60) return '-' + sec + 's';
+            const m = Math.floor(sec / 60), r = sec % 60;
+            return '-' + m + 'm' + (r ? r + 's' : '');
+        }
+
         function smFormatKbps(kbps) {
             if (kbps >= 1024) return (kbps / 1024).toFixed(1) + ' MB/s';
             return Math.round(kbps) + ' KB/s';
@@ -404,9 +927,24 @@
             if (kbps >= 1024) return (kbps / 1024).toFixed(kbps >= 10240 ? 0 : 1) + 'M';
             return Math.round(kbps) + 'K';
         }
-        function smSetDisk(el, read, write) {
-            el.textContent = '\u2193' + smShortRate(read) + ' \u2191' + smShortRate(write);
-            el.title = 'Disk read ' + smFormatKbps(read || 0) + ', write ' + smFormatKbps(write || 0);
+        // Per-tab network speed (counted by the backend from DevTools events); a group row shows the sum of its tabs.
+        let smNetTabs = new Map(); // tab id -> { down_kbps, up_kbps }
+        function smSetNet(entry, tabList) {
+            let d = 0, u = 0;
+            (tabList || []).forEach((t) => {
+                const n = smNetTabs.get(t.id);
+                if (n && !t.suspended) { d += n.down_kbps; u += n.up_kbps; }
+            });
+            entry.netd.textContent = smShortRate(d);
+            entry.netd.title = 'Download ' + smFormatKbps(d);
+            entry.netu.textContent = smShortRate(u);
+            entry.netu.title = 'Upload ' + smFormatKbps(u);
+        }
+        function smSetDisk(entry, read, write) {
+            entry.disk.textContent = smShortRate(read);
+            entry.disk.title = 'Disk read ' + smFormatKbps(read || 0);
+            entry.diskw.textContent = smShortRate(write);
+            entry.diskw.title = 'Disk write ' + smFormatKbps(write || 0);
         }
 
         let smNoteTimer = null;
@@ -435,8 +973,299 @@
             }
         });
 
+        // ---- Per-process colour bands -------------------------------------------------
+        // Each renderer process (tabs sharing a process count once) gets a colour slot that it keeps
+        // while it is alive. Slots are the first seven categorical dark-mode hues; everything that
+        // doesn't get a slot folds into grey "Other tabs", and the main app / helpers are dark grey.
+        const SM_SLOT_COLORS = ['#3987e5', '#d95926', '#199e70', '#c98500', '#d55181', '#0ca30c', '#9085e9'];
+        const SM_MORE_COLOR = '#8a8a8a', SM_HELPERS_COLOR = '#4d4d4d';
+        const SM_BAND_ORDER = ['helpers', 0, 1, 2, 3, 4, 5, 6, 'more']; // bottom -> top
+        const smSlotByKey = new Map(); // process key -> slot
+
+        const smGroupColor = (g) => g === 'helpers' ? SM_HELPERS_COLOR : g === 'more' ? SM_MORE_COLOR : SM_SLOT_COLORS[g];
+
+        // One entry per renderer process: tabs sharing a pid report the same numbers, so use it once.
+        function smBuildProcs(tabs) {
+            const byKey = new Map();
+            (tabs || []).forEach((t) => {
+                if (t.suspended) return;
+                const key = (t.pid === null || t.pid === undefined) ? 't' + t.id : 'p' + t.pid;
+                let e = byKey.get(key);
+                if (!e) { e = { key, titles: [], cpu: 0, mem: 0, diskR: 0, diskW: 0 }; byKey.set(key, e); }
+                e.titles.push(t.title || t.url || 'New Tab');
+                e.cpu = Math.max(e.cpu, t.cpu_percent || 0);
+                e.mem = Math.max(e.mem, t.mem_mb || 0);
+                e.diskR = Math.max(e.diskR, t.disk_read_kbps || 0);
+                e.diskW = Math.max(e.diskW, t.disk_write_kbps || 0);
+            });
+            return Array.from(byKey.values()).map((e) => Object.assign(e, {
+                label: e.titles.length > 1 ? 'Shared renderer \u00B7 ' + e.titles.length + ' tabs' : e.titles[0],
+            }));
+        }
+
+        // Frees slots of processes that are gone, then gives free slots to the biggest newcomers.
+        function smAssignSlots(procs) {
+            const live = new Set(procs.map((p) => p.key));
+            for (const key of Array.from(smSlotByKey.keys())) if (!live.has(key)) smSlotByKey.delete(key);
+            const used = new Set(smSlotByKey.values());
+            const sum = (f) => Math.max(1e-9, procs.reduce((n, p) => n + p[f], 0));
+            const tm = sum('mem'), tc = Math.max(1, sum('cpu')), td = Math.max(1, sum('diskR') + sum('diskW'));
+            const score = (p) => p.mem / tm + p.cpu / tc + (p.diskR + p.diskW) / td;
+            procs.slice().sort((a, b) => score(b) - score(a)).forEach((p) => {
+                if (smSlotByKey.has(p.key)) return;
+                for (let s = 0; s < SM_SLOT_COLORS.length; s++) {
+                    if (!used.has(s)) { smSlotByKey.set(p.key, s); used.add(s); break; }
+                }
+            });
+        }
+
+        // The parts of one sample: [{g: group, label, value}] (value in the metric's own unit).
+        function smParts(procs, field, otherValue) {
+            const out = [];
+            procs.forEach((p) => {
+                const v = p[field];
+                if (!(v > 0)) return;
+                out.push({ g: smSlotByKey.has(p.key) ? smSlotByKey.get(p.key) : 'more', label: p.label, value: v });
+            });
+            if (otherValue > 0) out.push({ g: 'helpers', label: 'Browser & helpers', value: otherValue });
+            return out;
+        }
+
+        // Merges a sample's parts per group (all unslotted tabs become one "Other tabs" group).
+        function smGroupsOf(partsList) {
+            const m = new Map();
+            partsList.forEach((p) => {
+                let e = m.get(p.g);
+                if (!e) { e = { g: p.g, label: p.label, value: 0, n: 0 }; m.set(p.g, e); }
+                e.value += p.value;
+                e.n++;
+            });
+            m.forEach((e) => { if (e.g === 'more') e.label = 'Other tabs' + (e.n > 1 ? ' (' + e.n + ')' : ''); });
+            return m;
+        }
+
+        // Stacked colour bands under the total line. The bands are scaled so their top edge equals
+        // the total that the line already shows. Returns false when there are no parts to draw.
+        function drawStack(metric, chartX, chartY, chartW, chartH) {
+            const { ctx } = metric;
+            const { history, parts } = smView(metric);
+            const idx = [];
+            for (let i = 0; i < history.length; i++) if (history[i] !== null && history[i] !== undefined && parts[i]) idx.push(i);
+            if (idx.length < 2) return false;
+            const groups = idx.map((i) => smGroupsOf(parts[i]));
+            const order = SM_BAND_ORDER.filter((g) => groups.some((m) => m.has(g)));
+            const xs = idx.map((i) => chartX + (i / (GRAPH_CAPACITY - 1)) * chartW);
+            const yOf = (pct) => chartY + (1 - Math.max(0, Math.min(100, pct)) / 100) * chartH;
+            const scale = idx.map((i, j) => {
+                let sum = 0;
+                groups[j].forEach((e) => { sum += e.value; });
+                return sum > 0 ? history[i] / sum : 0;
+            });
+            let base = idx.map(() => 0);
+            order.forEach((g) => {
+                const top = base.map((b, j) => b + (groups[j].has(g) ? groups[j].get(g).value * scale[j] : 0));
+                ctx.beginPath();
+                xs.forEach((x, j) => (j === 0 ? ctx.moveTo(x, yOf(top[j])) : ctx.lineTo(x, yOf(top[j]))));
+                for (let j = xs.length - 1; j >= 0; j--) ctx.lineTo(xs[j], yOf(base[j]));
+                ctx.closePath();
+                const c = smGroupColor(g);
+                ctx.fillStyle = c + '40'; // translucent fill, so the grid shows through
+                ctx.fill();
+                ctx.beginPath(); // solid outline along the band's top edge
+                xs.forEach((x, j) => (j === 0 ? ctx.moveTo(x, yOf(top[j])) : ctx.lineTo(x, yOf(top[j]))));
+                ctx.strokeStyle = c + 'dd';
+                ctx.lineWidth = 1.25;
+                ctx.lineJoin = 'round';
+                ctx.stroke();
+                base = top;
+            });
+            return true;
+        }
+
+        // Keeps the small legend under a graph in step with its newest sample.
+        function smUpdateLegend(metric) {
+            const el = metric.legendEl;
+            if (!el) return;
+            if (metric.isMainCpu && smCpuCores) {
+                el.replaceChildren();
+                const cs = smView(metric).cores;
+                const lastCores = cs[cs.length - 1];
+                if (!lastCores || lastCores.length > SM_CORE_COLORS.length) return;
+                lastCores.forEach((_, k) => {
+                    const item = document.createElement('span');
+                    item.className = 'sm-legend-item';
+                    const sw = document.createElement('span');
+                    sw.className = 'sm-legend-sw';
+                    sw.style.background = SM_CORE_COLORS[k];
+                    const tx = document.createElement('span');
+                    tx.className = 'sm-legend-text';
+                    tx.textContent = 'CPU ' + k;
+                    item.append(sw, tx);
+                    el.appendChild(item);
+                });
+                return;
+            }
+            const parts = smView(metric).parts;
+            const last = parts[parts.length - 1];
+            el.replaceChildren();
+            if (!smAdvanced || !last || !last.length) return;
+            // Fixed order (top band first) so the legend doesn't reshuffle every second.
+            const groups = smGroupsOf(last);
+            const items = SM_BAND_ORDER.slice().reverse().filter((g) => groups.has(g)).map((g) => groups.get(g));
+            items.forEach((e) => {
+                const item = document.createElement('span');
+                item.className = 'sm-legend-item';
+                const sw = document.createElement('span');
+                sw.className = 'sm-legend-sw';
+                sw.style.background = smGroupColor(e.g);
+                const tx = document.createElement('span');
+                tx.className = 'sm-legend-text';
+                tx.textContent = e.label;
+                item.append(sw, tx);
+                el.appendChild(item);
+            });
+        }
+
+        function smFmtFor(id) {
+            const k = id.replace(/^s\d+-/, '');
+            if (k === 'cpu') return smFormatCpu;
+            if (k === 'ram') return (v) => Math.round(v) + ' MB';
+            if (k === 'diskr' || k === 'diskw' || k === 'netd' || k === 'netu') return smFormatKbps;
+            return null;
+        }
+
+        const smTip = document.getElementById('sm-tooltip');
+        const smTipVal = smTip.querySelector('.tt-val');
+        const smTipTime = smTip.querySelector('.tt-time');
+        const smTipRows = smTip.querySelector('.tt-rows');
+        function smHideTip() { smTip.style.display = 'none'; }
+        function smShowTip(cx, cy, text, secAgo, rows, refMs) {
+            smTipVal.textContent = text;
+            smTipRows.replaceChildren();
+            (rows || []).forEach((r) => {
+                const row = document.createElement('span');
+                row.className = 'tt-row' + (r.active ? ' is-active' : '');
+                const sw = document.createElement('span');
+                sw.className = 'tt-sw';
+                sw.style.background = r.color;
+                const nm = document.createElement('span');
+                nm.className = 'tt-name';
+                nm.textContent = r.label;
+                const num = document.createElement('span');
+                num.className = 'tt-num';
+                num.textContent = r.text;
+                row.append(sw, nm, num);
+                smTipRows.appendChild(row);
+            });
+            const clock = new Date((refMs || Date.now()) - secAgo * 1000).toLocaleTimeString([], { hour12: false });
+            smTipTime.textContent = clock + '  \u00B7  ' + (secAgo === 0 ? 'now' : smFormatAgo(secAgo).replace('-', '') + ' ago');
+            smTip.style.display = 'block';
+            const r = smTip.getBoundingClientRect();
+            let x = cx + 14, y = cy - r.height - 12;
+            if (x + r.width > window.innerWidth - 4) x = cx - 14 - r.width;
+            if (y < 4) y = cy + 18;
+            smTip.style.left = Math.max(4, x) + 'px';
+            smTip.style.top = y + 'px';
+        }
+
+        // Crosshair + dot for the sample under the mouse (the tooltip itself is a DOM element). The mouse x is kept (not the
+        // sample index), so the readout follows the point as the graph scrolls.
+        // While paused a graph draws from a snapshot; polling keeps appending to the live arrays.
+        const smView = (m) => m.frozen || m;
+
+        function drawHover(metric, chartX, chartY, chartW, chartH) {
+            const { ctx } = metric;
+            const { history, texts, parts, cores } = smView(metric);
+            const color = metric.color;
+            if (metric.hoverX === null || metric.hoverX === undefined) return; // (leaving a graph hides the tip in mouseleave)
+            const i = Math.max(0, Math.min(GRAPH_CAPACITY - 1, Math.round(((metric.hoverX - chartX) / chartW) * (GRAPH_CAPACITY - 1))));
+            const v = history[i];
+            if (v === null || v === undefined || !texts[i]) { smHideTip(); return; }
+            const x = chartX + (i / (GRAPH_CAPACITY - 1)) * chartW;
+            let y = chartY + (1 - Math.max(0, Math.min(100, v)) / 100) * chartH;
+            // Cores view: the dot sits on the core line nearest the mouse.
+            const coreVals = (metric.isMainCpu && smCpuCores && cores[i]) ? cores[i] : null;
+            let activeCore = -1;
+            if (coreVals) {
+                const lvl = (1 - (metric.hoverY - chartY) / chartH) * 100;
+                let best = Infinity;
+                coreVals.forEach((cv, k) => { const d = Math.abs(cv - lvl); if (d < best) { best = d; activeCore = k; } });
+                y = chartY + (1 - Math.max(0, Math.min(100, coreVals[activeCore])) / 100) * chartH;
+            }
+
+            ctx.strokeStyle = 'rgba(255,255,255,0.28)';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(Math.round(x) + 0.5, chartY);
+            ctx.lineTo(Math.round(x) + 0.5, chartY + chartH);
+            ctx.stroke();
+
+            ctx.beginPath();
+            ctx.arc(x, y, 3, 0, Math.PI * 2);
+            ctx.fillStyle = coreVals ? (coreVals.length > SM_CORE_COLORS.length ? '#58bfd0' : SM_CORE_COLORS[activeCore]) : color;
+            ctx.fill();
+            ctx.strokeStyle = '#0d0d0d';
+            ctx.lineWidth = 1.5;
+            ctx.stroke();
+
+            const secAgo = (GRAPH_CAPACITY - 1 - i) * POLL_INTERVAL_SEC;
+            let rows = null;
+            if (coreVals) {
+                const many = coreVals.length > SM_CORE_COLORS.length;
+                rows = coreVals.map((cv, k) => ({
+                    color: many ? '#58bfd0' : SM_CORE_COLORS[k], label: 'CPU ' + k, text: Math.round(cv) + '%', active: k === activeCore, v: cv,
+                }));
+                if (rows.length > 16) rows = rows.sort((a, b) => b.v - a.v).slice(0, 16);
+            } else if (smAdvanced && parts[i] && metric.fmt) {
+                const groups = smGroupsOf(parts[i]);
+                let sum = 0;
+                groups.forEach((e) => { sum += e.value; });
+                // Which band is under the mouse? Same scaling and order as drawStack.
+                const level = (1 - (metric.hoverY - chartY) / chartH) * 100;
+                let acc = 0, activeG = null;
+                SM_BAND_ORDER.forEach((g) => {
+                    if (!groups.has(g) || sum <= 0) return;
+                    const h = groups.get(g).value * (v / sum);
+                    if (activeG === null && level >= acc && level < acc + h) activeG = g;
+                    acc += h;
+                });
+                rows = Array.from(groups.values()).sort((a, b) => b.value - a.value).map((e) => ({
+                    color: smGroupColor(e.g), label: e.label, text: metric.fmt(e.value), active: e.g === activeG,
+                }));
+            }
+            smShowTip(metric.hoverClientX, metric.hoverClientY, texts[i], secAgo, rows, metric.frozen ? metric.frozen.at : Date.now());
+        }
+
+        // One line per logical CPU. With more than eight cores the lines share one colour (the hover names them).
+        function drawCoreLines(metric, chartX, chartY, chartW, chartH) {
+            const { ctx } = metric;
+            const { cores } = smView(metric);
+            const idx = [];
+            for (let i = 0; i < cores.length; i++) if (cores[i]) idx.push(i);
+            if (idx.length < 2) return false;
+            const n = cores[idx[idx.length - 1]].length;
+            const many = n > SM_CORE_COLORS.length;
+            const yOf = (pct) => chartY + (1 - Math.max(0, Math.min(100, pct)) / 100) * chartH;
+            ctx.lineJoin = 'round';
+            for (let k = 0; k < n; k++) {
+                ctx.beginPath();
+                let started = false;
+                idx.forEach((i) => {
+                    const v = cores[i][k];
+                    if (v === undefined) return;
+                    const x = chartX + (i / (GRAPH_CAPACITY - 1)) * chartW;
+                    if (!started) { ctx.moveTo(x, yOf(v)); started = true; } else ctx.lineTo(x, yOf(v));
+                });
+                ctx.strokeStyle = many ? 'rgba(88,191,208,0.55)' : SM_CORE_COLORS[k];
+                ctx.lineWidth = many ? 1 : 1.5;
+                ctx.stroke();
+            }
+            return true;
+        }
+
         function drawGraph(metric) {
-            const { ctx, canvas, history, color } = metric;
+            const { ctx, canvas, color } = metric;
+            const { history } = smView(metric);  // texts/parts are read by drawHover/drawStack
             const rect = canvas.getBoundingClientRect();
             const w = rect.width, h = rect.height;
             ctx.clearRect(0, 0, w, h);
@@ -446,7 +1275,11 @@
             const chartW = Math.max(1, w - CHART_PAD.left - CHART_PAD.right);
             const chartH = Math.max(1, h - CHART_PAD.top - CHART_PAD.bottom);
 
-            ctx.font = '9px "Courier New", "Liberation Mono", "DejaVu Sans Mono", monospace';
+            // Darker plot background; the axis numbers around it stay on the page colour.
+            ctx.fillStyle = '#0d0d0d';
+            ctx.fillRect(chartX, chartY, chartW, chartH);
+
+            ctx.font = '9px "DM Sans", system-ui, sans-serif';
             ctx.textBaseline = 'middle';
 
             // Horizontal gridlines + y-axis (% usage) labels
@@ -460,7 +1293,7 @@
                 ctx.lineTo(chartX + chartW, y + 0.5);
                 ctx.stroke();
 
-                ctx.fillStyle = '#666666';
+                ctx.fillStyle = '#a8a8a8';
                 ctx.textAlign = 'right';
                 ctx.fillText(pct + '%', chartX - 5, y);
             });
@@ -478,11 +1311,16 @@
                 ctx.stroke();
 
                 const secAgo = Math.round(totalSec * (1 - frac));
-                const label = secAgo === 0 ? 'now' : '-' + secAgo + 's';
-                ctx.fillStyle = '#666666';
+                const label = secAgo === 0 ? 'now' : smFormatAgo(secAgo);
+                ctx.fillStyle = '#a8a8a8';
                 ctx.textAlign = frac === 0 ? 'left' : frac === 1 ? 'right' : 'center';
                 ctx.fillText(label, x, chartY + chartH + 9);
             });
+
+            // Thin border around the plot area
+            ctx.strokeStyle = '#4a4a4a';
+            ctx.lineWidth = 1;
+            ctx.strokeRect(chartX + 0.5, chartY + 0.5, chartW - 1, chartH - 1);
 
             // Data line, mapped into the chart area. Flat, low-opacity fill
             // (no gradient) to keep this looking plain rather than glossy.
@@ -493,43 +1331,128 @@
                 const y = chartY + (1 - Math.max(0, Math.min(100, v)) / 100) * chartH;
                 pts.push([x, y]);
             });
-            if (pts.length < 2) return;
+            if (pts.length < 2) { drawHover(metric, chartX, chartY, chartW, chartH); return; }
 
-            ctx.beginPath();
-            ctx.moveTo(pts[0][0], chartY + chartH);
-            pts.forEach(([x, y]) => ctx.lineTo(x, y));
-            ctx.lineTo(pts[pts.length - 1][0], chartY + chartH);
-            ctx.closePath();
-            ctx.fillStyle = color + '22';
-            ctx.fill();
+            if (metric.isMainCpu && smCpuCores && drawCoreLines(metric, chartX, chartY, chartW, chartH)) {
+                drawHover(metric, chartX, chartY, chartW, chartH);
+                return;
+            }
+            if (!(smAdvanced && drawStack(metric, chartX, chartY, chartW, chartH))) {
+                ctx.beginPath();
+                ctx.moveTo(pts[0][0], chartY + chartH);
+                pts.forEach(([x, y]) => ctx.lineTo(x, y));
+                ctx.lineTo(pts[pts.length - 1][0], chartY + chartH);
+                ctx.closePath();
+                ctx.fillStyle = color + '22';
+                ctx.fill();
+            }
 
             ctx.beginPath();
             pts.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
             ctx.strokeStyle = color;
-            ctx.lineWidth = 1.25;
+            ctx.lineWidth = 1.5;
             ctx.lineJoin = 'miter';
             ctx.stroke();
+
+            drawHover(metric, chartX, chartY, chartW, chartH);
         }
 
+        // Accent colour per graph kind: tints the total line, the plot frame and the label swatch.
+        const SM_ACCENTS = { cpu: '#58bfd0', ram: '#e66767', diskr: '#a8c84a', diskw: '#e0a43a', tabs: '#b58ae0', gpu: '#7fb0e8', netd: '#4fc3a1', netu: '#e07fb0' };
+
         function initMetric(id, label, color, hint, opts) {
+            // The whole-browser CPU and RAM graphs stay gray; every other graph gets its accent.
+            if (id !== 'cpu' && id !== 'ram') color = SM_ACCENTS[id.replace(/^s\d+-/, '')] || color;
             const rowsEl = (opts && opts.container) || document.getElementById('system-monitor-rows');
             const row = document.createElement('div');
             row.className = 'sm-row';
             row.innerHTML = `
-                <div class="sm-label"><span class="sm-label-text">${label}</span><span class="sm-value">--</span></div>
+                <div class="sm-label"><span class="sm-label-text"><i class="sm-dot"></i>${label}</span><span class="sm-value">--</span></div>
                 <canvas class="sm-graph"></canvas>
+                <div class="sm-legend"></div>
             `;
             if (hint) row.querySelector('.sm-label-text').title = hint;
+            row.querySelector('.sm-dot').style.background = color;
+            let coreBtn = null;
+            if (id === 'cpu') {
+                const seg = document.createElement('span');
+                seg.className = 'sm-seg';
+                const mk = (text, title, on) => {
+                    const b = document.createElement('button');
+                    b.type = 'button';
+                    b.className = 'sm-seg-btn';
+                    b.textContent = text;
+                    b.title = title;
+                    b.addEventListener('click', (e) => { e.stopPropagation(); if (smCpuCores !== on) smSetCpuCores(on, true); });
+                    return b;
+                };
+                coreBtn = { total: mk('Total', 'One graph for the whole browser', false), cores: mk('Cores', 'Show each CPU core as its own line', true) };
+                seg.append(coreBtn.total, coreBtn.cores);
+                row.querySelector('.sm-label-text').appendChild(seg);
+            }
+            let memBtn = null;
+            if (/(^|-)ram$/.test(id)) {
+                const seg = document.createElement('span');
+                seg.className = 'sm-seg';
+                memBtn = {};
+                Object.keys(SM_MEM_MODES).forEach((mode) => {
+                    const b = document.createElement('button');
+                    b.type = 'button';
+                    b.className = 'sm-seg-btn';
+                    b.textContent = SM_MEM_MODES[mode][0];
+                    b.title = SM_MEM_MODES[mode][1];
+                    b.addEventListener('click', (e) => { e.stopPropagation(); if (smMemMode !== mode) smSetMemMode(mode, true); });
+                    memBtn[mode] = b;
+                    seg.appendChild(b);
+                });
+                row.querySelector('.sm-label-text').appendChild(seg);
+            }
             rowsEl.appendChild(row);
             const canvas = row.querySelector('canvas');
             metrics[id] = {
                 history: new Array(GRAPH_CAPACITY).fill(null),
+                texts: new Array(GRAPH_CAPACITY).fill(null),
+                parts: new Array(GRAPH_CAPACITY).fill(null),
+                cores: new Array(GRAPH_CAPACITY).fill(null),
+                isMainCpu: id === 'cpu',
+                coreBtn,
+                memBtn,
+                memHintEl: memBtn ? row.querySelector('.sm-label-text') : null,
+                fmt: smFmtFor(id),
+                legendEl: row.querySelector('.sm-legend'),
+                hoverX: null,
+                hoverY: 0,
+                frozen: smPaused ? { history: new Array(GRAPH_CAPACITY).fill(null), texts: new Array(GRAPH_CAPACITY).fill(null), parts: new Array(GRAPH_CAPACITY).fill(null), cores: new Array(GRAPH_CAPACITY).fill(null), at: Date.now() } : null,
+                lastValueText: '--',
                 color,
+                rowEl: row,
                 canvas,
                 ctx: canvas.getContext('2d'),
                 valueEl: row.querySelector('.sm-value'),
             };
+            canvas.addEventListener('mousemove', (e) => {
+                const m = metrics[id];
+                if (!m) return;
+                m.hoverX = e.clientX - canvas.getBoundingClientRect().left;
+                m.hoverY = e.clientY - canvas.getBoundingClientRect().top;
+                m.hoverClientX = e.clientX;
+                m.hoverClientY = e.clientY;
+                drawGraph(m);
+            });
+            canvas.addEventListener('mouseleave', () => {
+                const m = metrics[id];
+                if (!m) return;
+                m.hoverX = null;
+                smHideTip();
+                drawGraph(m);
+            });
             resizeCanvas(metrics[id]);
+            if (id === 'cpu') smSyncCoresButton();
+            if (memBtn) {
+                metrics[id].alt = {};
+                Object.keys(SM_MEM_MODES).forEach((md) => { if (md !== smMemMode) metrics[id].alt[md] = smNewSet(); });
+                smSyncMemButtons();
+            }
             canvasToMetricId.set(canvas, id);
             canvasResizeObserver.observe(canvas);
         }
@@ -578,12 +1501,18 @@
         // set of usage graphs (all-browser vs the selected session's).
         function smApplyScope() {
             const usage = smCurrentView === 'usage';
+            const procs = smCurrentView === 'processes';
+            const thr = smCurrentView === 'threads';
             const all = smScope === 'all';
             viewUsage.classList.toggle('sm-view-hidden', !usage || !all);
             viewSessionUsage.classList.toggle('sm-view-hidden', !usage || all);
-            viewProcesses.classList.toggle('sm-view-hidden', usage);
+            viewProcesses.classList.toggle('sm-view-hidden', !procs);
+            viewThreads.classList.toggle('sm-view-hidden', !thr);
+            smSearchInput.classList.toggle('sm-view-hidden', !procs);
+            document.getElementById('sm-pause-btn').classList.toggle('sm-view-hidden', !usage); // graphs only exist on Usage
             navUsage.classList.toggle('is-active', usage);
-            navProcesses.classList.toggle('is-active', !usage);
+            navProcesses.classList.toggle('is-active', procs);
+            navThreads.classList.toggle('is-active', thr);
             for (const [win, blk] of smSessionBlocks) blk.el.classList.toggle('sm-view-hidden', win !== smScope);
             smAllBtn.classList.toggle('is-active', all);
             for (const [win, btn] of smSessionBtns) btn.classList.toggle('is-active', win === smScope);
@@ -629,7 +1558,7 @@
 
         function smResetSessionUsage() {
             for (const win of smSessionBlocks.keys()) {
-                ['cpu', 'ram', 'disk'].forEach((k) => delete metrics['s' + win + '-' + k]);
+                ['cpu', 'ram', 'diskr', 'diskw'].forEach((k) => delete metrics['s' + win + '-' + k]);
             }
             smSessionBlocks.clear();
             viewSessionUsage.replaceChildren();
@@ -641,7 +1570,7 @@
             const live = new Set(sessions.map((s) => s.win));
             for (const [win, blk] of smSessionBlocks) {
                 if (live.has(win)) continue;
-                ['cpu', 'ram', 'disk'].forEach((k) => {
+                ['cpu', 'ram', 'diskr', 'diskw'].forEach((k) => {
                     const m = metrics['s' + win + '-' + k];
                     if (m) canvasResizeObserver.unobserve(m.canvas);
                     delete metrics['s' + win + '-' + k];
@@ -657,16 +1586,20 @@
                     el.className = 'sm-session-block' + (s.win === smScope ? '' : ' sm-view-hidden');
                     viewSessionUsage.appendChild(el);
                     initMetric('s' + s.win + '-cpu', 'CPU (this session)', '#d4d4d4', "CPU used by this window's tab processes, as a share of the whole machine", { container: el });
-                    initMetric('s' + s.win + '-ram', 'RAM (this session, PSS)', '#a3a3a3', "RAM used by this window's tab processes, as a share of system RAM", { container: el });
-                    initMetric('s' + s.win + '-disk', 'Disk I/O (this session)', '#737373', "Storage reads and writes by this window's tab processes", { container: el });
+                    initMetric('s' + s.win + '-ram', 'RAM (this session)', '#a3a3a3', '', { container: el });
+                    initMetric('s' + s.win + '-diskr', 'Disk read (this session)', '#9a9a9a', "Storage reads by this window's tab processes", { container: el });
+                    initMetric('s' + s.win + '-diskw', 'Disk write (this session)', '#6a6a6a', "Storage writes by this window's tab processes", { container: el });
                     blk = { el };
                     smSessionBlocks.set(s.win, blk);
                 }
                 const ramPct = memTotalMb ? (s.mem / memTotalMb) * 100 : 0;
-                const diskPct = Math.min(100, ((s.diskR + s.diskW) / (20 * 1024)) * 100);
-                pushSample('s' + s.win + '-cpu', Math.min(100, s.cpu), smFormatCpu(s.cpu));
-                pushSample('s' + s.win + '-ram', Math.min(100, ramPct), s.mem + ' MB');
-                pushSample('s' + s.win + '-disk', diskPct, '\u2193 ' + smFormatKbps(s.diskR) + '  \u2191 ' + smFormatKbps(s.diskW));
+                const diskRPct = Math.min(100, (s.diskR / (20 * 1024)) * 100);
+                const diskWPct = Math.min(100, (s.diskW / (20 * 1024)) * 100);
+                const procs = smBuildProcs(s.tabs);
+                pushSample('s' + s.win + '-cpu', Math.min(100, s.cpu), smFormatCpu(s.cpu), smParts(procs, 'cpu'));
+                pushSample('s' + s.win + '-ram', Math.min(100, ramPct), s.mem + ' MB', smParts(procs, 'mem'));
+                pushSample('s' + s.win + '-diskr', diskRPct, '\u2193 ' + smFormatKbps(s.diskR), smParts(procs, 'diskR'));
+                pushSample('s' + s.win + '-diskw', diskWPct, '\u2191 ' + smFormatKbps(s.diskW), smParts(procs, 'diskW'));
             });
         }
 
@@ -682,17 +1615,27 @@
             const w = s ? s.diskW : stats.disk_write_kbps;
             document.getElementById('sm-summary-cpu-value').textContent = Math.round(Math.max(0, Math.min(100, cpu))) + '%';
             document.getElementById('sm-summary-ram-value').textContent = Math.round(Math.max(0, Math.min(100, ramPct))) + '%';
-            document.getElementById('sm-summary-disk-value').textContent = '\u2193' + smShortRate(r) + ' \u2191' + smShortRate(w);
+            document.getElementById('sm-summary-diskr-value').textContent = smShortRate(r);
+            document.getElementById('sm-summary-diskw-value').textContent = smShortRate(w);
             document.getElementById('sm-summary-sessions-value').textContent = String(smSessionsList.length);
         }
 
-        function pushSample(id, pct, valueText) {
+        function pushSample(id, pct, valueText, parts, cores) {
             const m = metrics[id];
             if (!m) return;
             m.history.shift();
             m.history.push(pct === null || pct === undefined ? null : pct);
+            m.texts.shift();
+            m.texts.push(pct === null || pct === undefined ? null : valueText);
+            m.parts.shift();
+            m.parts.push(parts && parts.length ? parts : null);
+            m.cores.shift();
+            m.cores.push(cores && cores.length ? cores : null);
+            m.lastValueText = valueText;
+            if (m.frozen) return; // paused: data is still collected, the picture is held
             m.valueEl.textContent = valueText;
             drawGraph(m);
+            smUpdateLegend(m);
         }
 
         function smFormatCpu(pct) {
@@ -761,32 +1704,81 @@
             swap.title = 'Memory of this process currently pushed out to swap (VmSwap)';
             const disk = document.createElement('span');
             disk.className = 'sm-tab-num';
+            const diskw = document.createElement('span');
+            diskw.className = 'sm-tab-num';
 
             let endBtn = null;
             if (hasTab) {
                 endBtn = document.createElement('button');
                 endBtn.type = 'button';
                 endBtn.className = 'sm-tab-end';
-                endBtn.textContent = 'End';
+                endBtn.textContent = '\u00D7';
                 endBtn.title = 'Close this tab';
             }
 
-            row.append(idEl, pidEl, name, cpu, ram, swap, disk, endBtn || document.createElement('span'));
-            const entry = { row, idEl, pidEl, name, icon, badge, text, cpu, ram, swap, disk, endBtn, favKey: null, tabId, confirming: false, confirmTimer: null };
+            const netd = document.createElement('span');
+            netd.className = 'sm-tab-num';
+            const netu = document.createElement('span');
+            netu.className = 'sm-tab-num';
+
+            row.append(idEl, pidEl, name, cpu, ram, swap, disk, diskw, netd, netu, endBtn || document.createElement('span'));
+            const entry = { row, idEl, pidEl, name, icon, badge, text, cpu, ram, swap, disk, diskw, netd, netu, endBtn, favKey: null, tabId, confirming: false, confirmTimer: null };
             if (endBtn) smWireEndButton(entry);
             if (hasTab) smWireContextMenu(entry);
             return entry;
         }
 
+        // ---- Right-click menu for tab rows (drawn in the page: native popup menus don't show up on the CEF build) ----
+        const smCtx = document.createElement('div');
+        smCtx.className = 'sm-ctx sm-view-hidden';
+        document.body.appendChild(smCtx);
+        let smCtxRow = null;
+        function smHideCtx() {
+            smCtx.classList.add('sm-view-hidden');
+            if (smCtxRow) { smCtxRow.classList.remove('is-ctx-target'); smCtxRow = null; }
+        }
+        function smShowCtx(x, y, entry) {
+            const t = (smLastTabs || []).find((tab) => tab.id === entry.tabId);
+            if (!t) return;
+            smHideCtx();
+            smCtxRow = entry.row;
+            entry.row.classList.add('is-ctx-target');
+            const items = [
+                ['hardfreeze', t.hard_frozen ? 'Unfreeze (hard)' : 'Hard freeze', t.hard_frozen || (!t.suspended && !t.active)],
+                ['softfreeze', t.frozen ? 'Unfreeze (soft)' : 'Soft freeze', !t.suspended && !t.hard_frozen],
+                ['suspend', t.suspended ? 'Resume tab (reload)' : 'Suspend tab (free memory)', t.suspended || !(t.active || t.audio_playing)],
+                null,
+                ['end', 'End tab', true],
+            ];
+            smCtx.replaceChildren();
+            items.forEach((it) => {
+                if (!it) { const sep = document.createElement('div'); sep.className = 'sm-ctx-sep'; smCtx.appendChild(sep); return; }
+                const b = document.createElement('button');
+                b.type = 'button';
+                b.className = 'sm-ctx-item';
+                b.textContent = it[1];
+                b.disabled = !it[2];
+                b.addEventListener('click', () => {
+                    smHideCtx();
+                    window.__TAURI__.core.invoke('monitor_tab_action', { action: it[0], id: entry.tabId })
+                        .catch((err) => window.__smNote('Action failed: ' + ((err && err.message) || err)));
+                });
+                smCtx.appendChild(b);
+            });
+            smCtx.classList.remove('sm-view-hidden');
+            const r = smCtx.getBoundingClientRect();
+            smCtx.style.left = Math.max(4, Math.min(x, window.innerWidth - r.width - 4)) + 'px';
+            smCtx.style.top = Math.max(4, Math.min(y, window.innerHeight - r.height - 4)) + 'px';
+        }
+        document.addEventListener('mousedown', (e) => { if (e.button !== 2 && !smCtx.contains(e.target)) smHideCtx(); }, true);
+        document.addEventListener('keydown', (e) => { if (e.key === 'Escape') smHideCtx(); });
+        document.getElementById('system-monitor-scroll').addEventListener('scroll', smHideCtx);
+
         // Right-click a tab row for the native menu (hard freeze, soft freeze, suspend, end).
         function smWireContextMenu(entry) {
             entry.row.addEventListener('contextmenu', (e) => {
                 e.preventDefault();
-                entry.row.classList.add('is-ctx-target');
-                window.__TAURI__.core
-                    .invoke('show_monitor_tab_menu', { id: entry.tabId, x: e.clientX, y: e.clientY })
-                    .catch((err) => window.__smNote('Menu failed: ' + ((err && err.message) || err)))
-                    .finally(() => setTimeout(() => entry.row.classList.remove('is-ctx-target'), 600));
+                smShowCtx(e.clientX, e.clientY, entry);
             });
         }
 
@@ -798,19 +1790,18 @@
                 entry.confirming = false;
                 clearTimeout(entry.confirmTimer);
                 entry.endBtn.classList.remove('is-confirm');
-                entry.endBtn.textContent = 'End';
+                entry.endBtn.title = 'Close this tab';
             };
             entry.endBtn.addEventListener('click', async () => {
                 if (!entry.confirming) {
                     entry.confirming = true;
                     entry.endBtn.classList.add('is-confirm');
-                    entry.endBtn.textContent = 'Sure?';
+                    entry.endBtn.title = 'Click again to close this tab';
                     entry.confirmTimer = setTimeout(reset, 2500);
                     return;
                 }
                 clearTimeout(entry.confirmTimer);
                 entry.endBtn.disabled = true;
-                entry.endBtn.textContent = '...';
                 try {
                     await window.__TAURI__.core.invoke('close_tab', { id: entry.tabId });
                 } catch (err) {
@@ -828,7 +1819,8 @@
         // not reloaded every poll. Page titles and URLs come from websites, so
         // this only ever uses textContent / properties, never innerHTML.
         const smTabRows = new Map(); // tab id -> row entry
-        let smTable = null, smHead = null, smEmpty = null, smOther = null;
+        let smTable = null, smHead = null, smEmpty = null, smOther = null, smNetRow = null;
+        let smNetNow = null; // latest { down_kbps, up_kbps } from get_net_stats
         const smOtherSub = new Map(); // bucket label -> row entry
         let smMainPid = null;  // PID of the main app process, from get_system_stats
         let smMainRss = null;  // its RSS in MB (same figure ps and most system monitors show)
@@ -839,7 +1831,7 @@
         let smSortKey = 'ram';
         try {
             const k = localStorage.getItem('sm-sort-key');
-            if (k === 'ram' || k === 'cpu' || k === 'swap' || k === 'disk' || k === 'id') smSortKey = k;
+            if (k === 'ram' || k === 'cpu' || k === 'swap' || k === 'diskr' || k === 'diskw' || k === 'id') smSortKey = k;
         } catch (_) {}
         // Group tabs by the renderer process (PID) they run in. On by default; remembered in localStorage.
         let smGroupRenderer = true;
@@ -877,18 +1869,18 @@
 
             smHead = document.createElement('div');
             smHead.className = 'sm-tab-head';
-            ['ID', 'PID', 'Tab', 'CPU', 'RAM', 'Swap', 'Disk', ''].forEach((text, i) => {
+            ['ID', 'PID', 'Tab', 'CPU', 'RAM', 'Swap', 'Disk read', 'Disk write', 'Download', 'Upload', ''].forEach((text, i) => {
                 const c = document.createElement('span');
-                if (i >= 3 && i <= 6) c.className = 'sm-tab-num';
+                if (i >= 3 && i <= 9) c.className = 'sm-tab-num';
                 c.textContent = text;
-                const key = i === 0 ? 'id' : i === 3 ? 'cpu' : i === 4 ? 'ram' : i === 5 ? 'swap' : i === 6 ? 'disk' : null;
+                const key = i === 0 ? 'id' : i === 3 ? 'cpu' : i === 4 ? 'ram' : i === 5 ? 'swap' : i === 6 ? 'diskr' : i === 7 ? 'diskw' : null;
                 if (key) {
                     c.classList.add('sm-sort');
                     c.dataset.key = key;
                     c.dataset.label = text;
                     c.title = key === 'id' ? 'Sort by tab order' : 'Sort by ' + text + ' (highest first)'
-                        + (key === 'disk' ? ' - real storage reads/writes, not cache hits' : '')
-                        + (key === 'ram' ? ' - PSS: shared memory is split between processes' : '')
+                        + ((key === 'diskr' || key === 'diskw') ? ' - real storage reads/writes, not cache hits' : '')
+                        + (key === 'ram' ? ' - ' + SM_MEM_MODES[smMemMode][0] + ': ' + SM_MEM_MODES[smMemMode][1] : '')
                         + (key === 'swap' ? ' - memory pushed out to swap (VmSwap)' : '');
                     c.addEventListener('click', () => {
                         smSortKey = key;
@@ -911,8 +1903,26 @@
             smOther.text.textContent = 'Browser & helpers';
             smOther.icon.src = SM_HELPER_ICON;
 
-            smTable.append(smHead, smEmpty, smOther.row);
+            smNetRow = smMakeRow('is-other');
+            smNetRow.name.title = 'Network speed of the whole machine (all programs). Tab rows show only what that tab itself transferred.';
+            smNetRow.text.textContent = 'Network (whole machine)';
+            smNetRow.icon.src = SM_HELPER_ICON;
+
+            smTable.append(smHead, smEmpty, smOther.row, smNetRow.row);
+            smApplyTableColumns();
             viewProcesses.replaceChildren(smTable);
+        }
+
+        // Search box lives in the summary row (right side) and is only shown on the Processes view.
+        let smSearchQuery = '';
+        const smSearchInput = document.getElementById('sm-search');
+        smSearchInput.addEventListener('input', () => {
+            smSearchQuery = smSearchInput.value.trim().toLowerCase();
+            if (smLastTabs) renderTabTable(smLastTabs, smLastOther.cpu, smLastOther.mem, smLastOther.breakdown, smLastOther.diskR, smLastOther.diskW, smLastOther.swap);
+        });
+        function smTabMatches(t) {
+            if (!smSearchQuery) return true;
+            return ((t.title || '') + ' ' + (t.url || '')).toLowerCase().includes(smSearchQuery);
         }
 
         function renderTabTable(tabs, otherCpu, otherMem, otherBreakdown, otherDiskR, otherDiskW, otherSwap) {
@@ -928,7 +1938,8 @@
                 let d = 0;
                 if (smSortKey === 'cpu') d = (b.cpu_percent - a.cpu_percent) || (b.mem_mb - a.mem_mb);
                 else if (smSortKey === 'swap') d = ((b.swap_mb || 0) - (a.swap_mb || 0)) || (b.mem_mb - a.mem_mb);
-                else if (smSortKey === 'disk') d = ((b.disk_read_kbps + b.disk_write_kbps) - (a.disk_read_kbps + a.disk_write_kbps)) || (b.mem_mb - a.mem_mb);
+                else if (smSortKey === 'diskr') d = ((b.disk_read_kbps || 0) - (a.disk_read_kbps || 0)) || (b.mem_mb - a.mem_mb);
+                else if (smSortKey === 'diskw') d = ((b.disk_write_kbps || 0) - (a.disk_write_kbps || 0)) || (b.mem_mb - a.mem_mb);
                 else if (smSortKey === 'ram') d = (b.mem_mb - a.mem_mb) || (b.cpu_percent - a.cpu_percent);
                 else d = a.id - b.id;
                 return d || (a.id - b.id);
@@ -957,9 +1968,14 @@
             const sessions = smBuildSessions(sorted);
             const scoped = smScope === 'all' ? null : (sessions.find((s) => s.win === smScope) || null);
             const grouped = !scoped && sessions.length >= 2;
-            const liveWins = new Set(sessions.map((s) => s.win));
+            const searching = !!smSearchQuery;
+            // Keep each session's full totals, but only list the tabs that match the search.
+            const groups = (scoped ? [scoped] : grouped ? sessions : [{ tabs: sorted }])
+                .map((g) => Object.assign({}, g, { tabs: g.tabs.filter(smTabMatches) }))
+                .filter((g) => !searching || g.tabs.length > 0);
+            const shownWins = new Set(groups.map((g) => g.win));
             for (const [win, entry] of smSessionRows) {
-                if (!grouped || !liveWins.has(win)) { entry.row.remove(); smSessionRows.delete(win); }
+                if (!grouped || !shownWins.has(win)) { entry.row.remove(); smSessionRows.delete(win); }
             }
 
             let prev = smHead;
@@ -971,8 +1987,8 @@
             };
 
             const usedRenderers = new Set();
-            const groups = scoped ? [scoped] : grouped ? sessions : [{ tabs: sorted }];
             const visibleCount = groups.reduce((n, g) => n + g.tabs.length, 0);
+            smEmpty.textContent = searching ? 'No tabs match your search' : 'No tabs open';
             smEmpty.style.display = visibleCount === 0 ? '' : 'none';
             navProcesses.textContent = 'Processes (' + visibleCount + ')';
             groups.forEach((s) => {
@@ -984,7 +2000,8 @@
                     head.cpu.textContent = smFormatCpu(s.cpu);
                     head.ram.textContent = s.mem + ' MB';
                     head.swap.textContent = smFormatSwap(s.swap);
-                    smSetDisk(head.disk, s.diskR, s.diskW);
+                    smSetDisk(head, s.diskR, s.diskW);
+                    smSetNet(head, s.tabs);
                     place(head.row);
                 }
                 const renderTabRow = (t, member) => {
@@ -998,15 +2015,6 @@
 
                     entry.text.textContent = (t.audio_playing ? '\u266A ' : '') + (t.title || t.url || 'New Tab');
 
-                    // State badge: SUSPENDED = closed, memory given back; FROZEN = stopped but still
-                    // loaded; SOFT FROZEN = running with timers/animations held back.
-                    let badge = '', badgeClass = '';
-                    if (t.suspended) { badge = 'suspended'; badgeClass = 'is-suspended'; }
-                    else if (t.hard_frozen) { badge = 'frozen'; badgeClass = 'is-frozen'; }
-                    else if (t.frozen) { badge = 'soft frozen'; badgeClass = 'is-soft'; }
-                    entry.badge.textContent = badge;
-                    entry.badge.className = 'sm-tab-badge' + (badgeClass ? ' ' + badgeClass : '');
-                    entry.badge.style.display = badge ? '' : 'none';
                     smSetTabIcon(entry, t.url);
 
                     if (t.suspended) {
@@ -1015,11 +2023,16 @@
                         entry.swap.textContent = '--';
                         entry.disk.textContent = '--';
                         entry.disk.title = '';
+                        entry.diskw.textContent = '--';
+                        entry.diskw.title = '';
+                        entry.netd.textContent = '--';
+                        entry.netu.textContent = '--';
                     } else {
                         entry.cpu.textContent = smFormatCpu(t.cpu_percent);
                         entry.ram.textContent = t.mem_mb + ' MB';
                         entry.swap.textContent = smFormatSwap(t.swap_mb);
-                        smSetDisk(entry.disk, t.disk_read_kbps, t.disk_write_kbps);
+                        smSetDisk(entry, t.disk_read_kbps, t.disk_write_kbps);
+                        smSetNet(entry, [t]);
                     }
 
                     place(entry.row);
@@ -1064,7 +2077,8 @@
                     head.cpu.textContent = smFormatCpu(mx('cpu_percent'));
                     head.ram.textContent = mx('mem_mb') + ' MB';
                     head.swap.textContent = smFormatSwap(mx('swap_mb'));
-                    smSetDisk(head.disk, mx('disk_read_kbps'), mx('disk_write_kbps'));
+                    smSetDisk(head, mx('disk_read_kbps'), mx('disk_write_kbps'));
+                    smSetNet(head, list);
                     place(head.row);
                     if (open) list.forEach((t) => renderTabRow(t, true));
                 });
@@ -1078,18 +2092,28 @@
                 if (!placed.has(id) && entry.row.parentNode) entry.row.remove();
             }
 
-            if (!scoped && typeof otherMem === 'number') {
+            if (!scoped && !searching && typeof otherMem === 'number') {
                 smOther.cpu.textContent = smFormatCpu(otherCpu || 0);
                 smOther.ram.textContent = otherMem + ' MB';
                 smOther.swap.textContent = smFormatSwap(otherSwap);
-                smSetDisk(smOther.disk, otherDiskR, otherDiskW);
+                smSetDisk(smOther, otherDiskR, otherDiskW);
                 smOther.row.style.display = '';
             } else {
                 smOther.row.style.display = 'none';
             }
 
+            if (!scoped && !searching && smNetNow) {
+                smNetRow.netd.textContent = smShortRate(smNetNow.down_kbps);
+                smNetRow.netd.title = 'Download ' + smFormatKbps(smNetNow.down_kbps);
+                smNetRow.netu.textContent = smShortRate(smNetNow.up_kbps);
+                smNetRow.netu.title = 'Upload ' + smFormatKbps(smNetNow.up_kbps);
+                smNetRow.row.style.display = '';
+            } else {
+                smNetRow.row.style.display = 'none';
+            }
+
             // Breakdown of the "Browser & helpers" row, one small row per kind of process.
-            const items = (!scoped && typeof otherMem === 'number' && Array.isArray(otherBreakdown)) ? otherBreakdown : [];
+            const items = (!scoped && !searching && typeof otherMem === 'number' && Array.isArray(otherBreakdown)) ? otherBreakdown : [];
             const seen = new Set(items.map((i) => i.label));
             for (const [label, entry] of smOtherSub) {
                 if (!seen.has(label)) { entry.row.remove(); smOtherSub.delete(label); }
@@ -1103,12 +2127,171 @@
                 entry.ram.textContent = item.mem_mb + ' MB';
                 if (item.label === 'Main app' && smMainPid !== null) {
                     entry.pidEl.textContent = String(smMainPid);
-                    entry.pidEl.title = 'Main browser process (RAM shown here is PSS' + (smMainRss !== null ? '; RSS is ' + smMainRss + ' MB, the number ps shows' : '') + ')';
+                    entry.pidEl.title = 'Main browser process (RAM shown here is ' + SM_MEM_MODES[smMemMode][0] + (smMainRss !== null ? '; RSS is ' + smMainRss + ' MB, the number ps shows' : '') + ')';
                 }
                 if (after.nextSibling !== entry.row) smTable.insertBefore(entry.row, after.nextSibling);
                 after = entry.row;
             });
         }
+
+        // ---- Threads tab: per-core load + the browser's busiest threads (backend: get_thread_stats) ----
+        let smThreadsBusy = false;
+        let smThreadsBuilt = null; // { cores, tableBody, head... } created once, updated in place
+
+        function smBuildThreadsView() {
+            viewThreads.replaceChildren();
+            const coreSec = document.createElement('div');
+            coreSec.className = 'sm-th-section';
+            const ch = document.createElement('div');
+            ch.className = 'sm-th-heading';
+            const ct = document.createElement('span');
+            ct.textContent = 'CPU CORES';
+            const cs = document.createElement('span');
+            cs.className = 'sm-th-sub';
+            cs.textContent = 'gray = whole machine, blue = this browser\u2019s threads (by core)';
+            ch.append(ct, cs);
+            const grid = document.createElement('div');
+            grid.className = 'sm-core-grid';
+            coreSec.append(ch, grid);
+
+            const thSec = document.createElement('div');
+            thSec.className = 'sm-th-section';
+            const th = document.createElement('div');
+            th.className = 'sm-th-heading';
+            const tt = document.createElement('span');
+            tt.textContent = 'BUSIEST THREADS';
+            const ts = document.createElement('span');
+            ts.className = 'sm-th-sub';
+            th.append(tt, ts);
+            const table = document.createElement('div');
+            table.className = 'sm-tab-table sm-th-table';
+            table.style.setProperty('--sm-cols', 'minmax(80px, 1fr) minmax(0, 1.3fr) 44px 64px');
+            const head = document.createElement('div');
+            head.className = 'sm-tab-head';
+            ['Thread', 'Process', 'Core', 'CPU'].forEach((t, i) => {
+                const c = document.createElement('span');
+                if (i >= 2) c.className = 'sm-tab-num';
+                c.textContent = t;
+                head.appendChild(c);
+            });
+            const body = document.createElement('div');
+            table.append(head, body);
+            thSec.append(th, table);
+            viewThreads.append(coreSec, thSec);
+            smThreadsBuilt = { grid, sub: ts, body, coreEls: [] };
+        }
+
+        function smThreadsMessage(msg) {
+            smThreadsBuilt = null;
+            viewThreads.replaceChildren();
+            const d = document.createElement('div');
+            d.className = 'sm-th-note';
+            d.textContent = msg;
+            viewThreads.appendChild(d);
+        }
+
+        function smRenderThreadStats(st) {
+            if (!smThreadsBuilt) smBuildThreadsView();
+            const b = smThreadsBuilt;
+
+            // Cores: build the boxes once, then only change widths and text.
+            while (b.coreEls.length < st.ncores) {
+                const i = b.coreEls.length;
+                const el = document.createElement('div');
+                el.className = 'sm-core';
+                const lab = document.createElement('div');
+                lab.className = 'sm-core-label';
+                const l1 = document.createElement('span');
+                l1.textContent = 'CPU ' + i;
+                const l2 = document.createElement('span');
+                lab.append(l1, l2);
+                const bar = document.createElement('div');
+                bar.className = 'sm-core-bar';
+                const fill = document.createElement('div');
+                fill.className = 'sm-core-fill';
+                const br = document.createElement('div');
+                br.className = 'sm-core-browser';
+                bar.append(fill, br);
+                el.append(lab, bar);
+                b.grid.appendChild(el);
+                b.coreEls.push({ el, l2, fill, br });
+            }
+            while (b.coreEls.length > st.ncores) b.coreEls.pop().el.remove();
+            st.cores.forEach((pct, i) => {
+                const c = b.coreEls[i];
+                const mine = Math.min(pct, (st.browser_cores && st.browser_cores[i]) || 0);
+                c.fill.style.width = Math.max(0, Math.min(100, pct)) + '%';
+                c.br.style.width = Math.max(0, Math.min(100, mine)) + '%';
+                c.l2.textContent = '';
+                const t = document.createElement('span');
+                t.textContent = Math.round(pct) + '%';
+                const bs = document.createElement('span');
+                bs.className = 'sm-core-b';
+                bs.textContent = mine >= 0.5 ? '  \u00B7 ' + Math.round(mine) + '% browser' : '';
+                c.l2.append(t, bs);
+            });
+
+            // Thread rows. Renderer processes are named after the tab(s) they host.
+            const byPid = new Map();
+            (smLastTabs || []).forEach((t) => {
+                if (t.pid === null || t.pid === undefined || t.suspended) return;
+                if (!byPid.has(t.pid)) byPid.set(t.pid, []);
+                byPid.get(t.pid).push(t.title || t.url || 'New Tab');
+            });
+            const procLabel = (t) => {
+                const tabs = byPid.get(t.pid);
+                if (tabs && tabs.length) return (tabs.length > 1 ? 'Shared renderer \u00B7 ' + tabs.length + ' tabs' : tabs[0]);
+                return t.proc_kind;
+            };
+            // Same scale as the rest of the monitor: % of the whole machine (the thread's share of one core is in its tooltip).
+            const n = Math.max(1, st.ncores);
+            const total = (st.total_cpu_percent || 0) / n;
+            b.sub.textContent = st.thread_count + ' threads in ' + st.process_count + ' processes \u00B7 total ' + smFormatCpu(total) + ' of the machine';
+            const rows = st.threads.map((t) => {
+                const row = document.createElement('div');
+                row.className = 'sm-tab-row';
+                const name = document.createElement('span');
+                name.className = 'sm-tab-text';
+                name.textContent = t.name;
+                name.title = 'tid ' + t.tid;
+                const proc = document.createElement('span');
+                proc.className = 'sm-tab-text';
+                proc.textContent = procLabel(t) + ' (' + t.pid + ')';
+                proc.title = t.proc_kind + ' \u00B7 pid ' + t.pid;
+                const core = document.createElement('span');
+                core.className = 'sm-tab-num';
+                core.textContent = String(t.core);
+                core.title = 'Core this thread last ran on';
+                const cpu = document.createElement('span');
+                cpu.className = 'sm-tab-num';
+                cpu.textContent = smFormatCpu(t.cpu_percent / n);
+                cpu.title = smFormatCpu(t.cpu_percent) + ' of one core';
+                row.append(name, proc, core, cpu);
+                return row;
+            });
+            if (!rows.length) {
+                const e = document.createElement('div');
+                e.className = 'sm-tab-empty';
+                e.textContent = 'No thread is using CPU right now';
+                rows.push(e);
+            }
+            b.body.replaceChildren(...rows);
+        }
+
+        async function smRenderThreads() {
+            if (smCurrentView !== 'threads' || smThreadsBusy) return;
+            smThreadsBusy = true;
+            try {
+                const st = await window.__TAURI__.core.invoke('get_thread_stats');
+                smRenderThreadStats(st);
+            } catch (err) {
+                smThreadsMessage('Thread stats unavailable: ' + ((err && err.message) || err) +
+                    '  (the backend needs the get_thread_stats command from threads.rs)');
+            } finally {
+                smThreadsBusy = false;
+            }
+        }
+        setInterval(smRenderThreads, 1000);
 
         async function renderSystemMonitor() {
             const rowsEl = document.getElementById('system-monitor-rows');
@@ -1122,21 +2305,42 @@
                 return;
             }
 
+            const rawStats = stats;
+            stats = smStatsAs(rawStats, smMemMode);
+
             if (!initialized) {
                 rowsEl.innerHTML = '';
                 initMetric('cpu', 'CPU (browser)', '#d4d4d4');
-                initMetric('ram', 'RAM (browser, PSS)', '#a3a3a3', "PSS: memory shared between processes is split among them instead of counted once per process, so this total is lower than Task Manager / GNOME Resources and matches what closing the browser frees.");
-                initMetric('disk', 'Disk I/O', '#737373');
+                initMetric('ram', 'RAM (browser)', '#a3a3a3', '');
+                initMetric('diskr', 'Disk read', '#9a9a9a');
+                initMetric('diskw', 'Disk write', '#6a6a6a');
                 smResetSessionUsage();
                 initialized = true;
             }
 
             const memPct = stats.mem_total_mb ? (stats.mem_used_mb / stats.mem_total_mb) * 100 : 0;
-            const diskKbps = stats.disk_read_kbps + stats.disk_write_kbps;
-            const diskPct = Math.min(100, (diskKbps / (20 * 1024)) * 100);
+            const diskRPct = Math.min(100, (stats.disk_read_kbps / (20 * 1024)) * 100);
+            const diskWPct = Math.min(100, (stats.disk_write_kbps / (20 * 1024)) * 100);
 
-            pushSample('cpu', stats.cpu_percent, Math.round(stats.cpu_percent) + '%');
-            pushSample('ram', memPct, stats.mem_used_mb + ' MB');
+            const procs = smBuildProcs(stats.tabs || []);
+            smAssignSlots(procs);
+            let coreVec = null;
+            if (smCpuCores) {
+                try {
+                    coreVec = (await window.__TAURI__.core.invoke('get_thread_stats', { coresOnly: true })).cores;
+                } catch (err) {
+                    if (!smCoresWarned) { smCoresWarned = true; window.__smNote('Per-core view needs the get_thread_stats command (threads.rs): ' + ((err && err.message) || err)); }
+                }
+            }
+            pushSample('cpu', stats.cpu_percent, Math.round(stats.cpu_percent) + '%', smParts(procs, 'cpu', stats.other_cpu_percent), coreVec);
+            pushSample('ram', memPct, stats.mem_used_mb + ' MB', smParts(procs, 'mem', stats.other_mem_mb));
+            if (metrics.ram && metrics.ram.alt) {
+                Object.keys(metrics.ram.alt).forEach((mode) => {
+                    const s2 = smStatsAs(rawStats, mode);
+                    const pct2 = s2.mem_total_mb ? (s2.mem_used_mb / s2.mem_total_mb) * 100 : 0;
+                    pushAlt(metrics.ram, mode, pct2, s2.mem_used_mb + ' MB', smParts(smBuildProcs(s2.tabs || []), 'mem', s2.other_mem_mb));
+                });
+            }
 
             // The kernel's own count for the memory-limited tabs group. This is what the limit
             // actually enforces; the PSS figures above count shared pages differently.
@@ -1154,7 +2358,23 @@
             const sessions = smBuildSessions(stats.tabs || []);
             smSyncSessionBar(sessions);
             smRenderSummary(stats);
-            pushSample('disk', diskPct, '\u2193 ' + smFormatKbps(stats.disk_read_kbps) + '  \u2191 ' + smFormatKbps(stats.disk_write_kbps));
+            pushSample('diskr', diskRPct, '\u2193 ' + smFormatKbps(stats.disk_read_kbps), smParts(procs, 'diskR', stats.other_disk_read_kbps));
+            pushSample('diskw', diskWPct, '\u2191 ' + smFormatKbps(stats.disk_write_kbps), smParts(procs, 'diskW', stats.other_disk_write_kbps));
+
+            try {
+                const net = await window.__TAURI__.core.invoke('get_net_stats');
+                smNetNow = net;
+                smNetTabs = new Map((net.tabs || []).map((t) => [t.id, t]));
+                if (!metrics.netd) {
+                    initMetric('netd', 'Download speed', '#4fc3a1', 'Whole-machine download rate from /proc/net/dev (loopback and container bridges excluded). Graph scale: 20 MB/s = 100%.');
+                    initMetric('netu', 'Upload speed', '#e07fb0', 'Whole-machine upload rate from /proc/net/dev (loopback and container bridges excluded). Graph scale: 20 MB/s = 100%.');
+                }
+                pushSample('netd', Math.min(100, (net.down_kbps / (20 * 1024)) * 100), '\u2193 ' + smFormatKbps(net.down_kbps));
+                pushSample('netu', Math.min(100, (net.up_kbps / (20 * 1024)) * 100), '\u2191 ' + smFormatKbps(net.up_kbps));
+                document.getElementById('sm-summary-net-value').textContent = '\u2193 ' + smShortRate(net.down_kbps) + ' \u2191 ' + smShortRate(net.up_kbps);
+            } catch (err) {
+                if (!smNetWarned) { smNetWarned = true; window.__smNote('Network readings need the get_net_stats command registered in generate_handler!: ' + ((err && err.message) || err)); }
+            }
 
             if (stats.gpu_percent !== null && stats.gpu_percent !== undefined) {
                 if (!metrics.gpu) initMetric('gpu', (stats.gpu_name || 'GPU') + ' (system)', '#525252');
@@ -1172,11 +2392,51 @@
             smMainRss = typeof stats.main_rss_mb === 'number' ? stats.main_rss_mb : null;
             renderTabTable(stats.tabs, stats.other_cpu_percent, stats.other_mem_mb, stats.other_breakdown, stats.other_disk_read_kbps, stats.other_disk_write_kbps, stats.other_swap_mb);
             smUpdateSessionUsage(sessions, stats.mem_total_mb);
+            // Keep the other two memory figures recording for every session's RAM graph too.
+            Object.keys(SM_MEM_MODES).forEach((mode) => {
+                if (mode === smMemMode) return;
+                const s2 = smStatsAs(rawStats, mode);
+                smBuildSessions(s2.tabs || []).forEach((sess) => {
+                    const m = metrics['s' + sess.win + '-ram'];
+                    if (!m || !m.alt || !m.alt[mode]) return;
+                    const pct2 = s2.mem_total_mb ? (sess.mem / s2.mem_total_mb) * 100 : 0;
+                    pushAlt(m, mode, Math.min(100, pct2), sess.mem + ' MB', smParts(smBuildProcs(sess.tabs), 'mem'));
+                });
+            });
         }
 
-        loadExcludeSelfSetting().then(renderSystemMonitor);
+        Promise.all([loadExcludeSelfSetting(), loadColumnSettings(), loadWindowSetting(), loadAdvancedSetting(), loadGridSetting(), loadCpuCoresSetting(), loadMemModeSetting()]).then(renderSystemMonitor);
         const smInterval = setInterval(renderSystemMonitor, 1000);
         window.addEventListener('beforeunload', () => clearInterval(smInterval));
+        
+        const smLog = (m) => { try { window.__TAURI__.core.invoke('log_chrome_js_error', { message: '[MONITOR_JS] ' + m }).catch(() => {}); } catch (_) {} };
+        window.addEventListener('focus', () => smLog('window focus'));
+        window.addEventListener('blur', () => smLog('window blur'));
+        smLog('listeners installed');
+        const smFocus = () => {
+            try { window.__TAURI__.core.invoke('focus_me').catch(() => {}); } catch (_) {}
+            try { window.focus(); } catch (_) {}
+        };
+        window.addEventListener('load', () => { smLog('load'); smFocus(); });
+        window.addEventListener('mousedown', (e) => { if (smCtx.contains(e.target)) return; smLog('mousedown'); smFocus(); }, true);
+        document.addEventListener('visibilitychange', () => { if (!document.hidden) { smLog('visible'); smFocus(); setTimeout(smFocus, 150); } });
+        let smLastFocusCall = 0;
+        window.addEventListener('focus', () => {
+            const n = Date.now();
+            if (n - smLastFocusCall < 1500) return;
+            smLastFocusCall = n;
+            smFocus();
+        });
+        document.addEventListener('keydown', (e) => {
+            smLog('keydown key=' + e.key + ' alt=' + e.altKey + ' repeat=' + e.repeat);
+            if (e.altKey && !e.ctrlKey && !e.shiftKey && !e.metaKey && (e.key === 'm' || e.key === 'M')) {
+                e.preventDefault();
+                if (e.repeat) return;
+                window.__TAURI__.core.invoke('open_system_monitor_window').catch((err) => {
+                    window.__smNote('toggle failed: ' + ((err && err.message) || err));
+                });
+            }
+        }, true);
     </script>
 </body>
 </html>
