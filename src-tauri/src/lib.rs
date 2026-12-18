@@ -1,4 +1,6 @@
-// Verbose PID-matching debug lines: silent unless QB_DEBUG_PID is set.
+#[macro_use]
+mod macros;
+
 macro_rules! qb_pid_dbg {
     ($($t:tt)*) => {{ if std::env::var_os("QB_DEBUG_PID").is_some() { eprintln!($($t)*); } }};
 }
