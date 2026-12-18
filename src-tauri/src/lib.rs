@@ -159,9 +159,9 @@ fn schedule_malloc_trim() {
         let before_mb = read_pss_kb(std::process::id()).unwrap_or(0) / 1024;
         let released = unsafe { libc::malloc_trim(0) };
         let after_mb = read_pss_kb(std::process::id()).unwrap_or(0) / 1024;
-        eprintln!(">>> TAUX_MALLOC: trim: browser process {} MB -> {} MB (TauX's own Rust allocations: {} MB live)",
+        dlog!(">>> TAUX_MALLOC: trim: browser process {} MB -> {} MB (TauX's own Rust allocations: {} MB live)",
             before_mb, after_mb, RUST_LIVE_BYTES.load(std::sync::atomic::Ordering::Relaxed) / 1048576);
-        eprintln!(">>> TAUX_MALLOC: malloc_trim(0) -> {}", released);
+        dlog!(">>> TAUX_MALLOC: malloc_trim(0) -> {}", released);
     });
 }
 
@@ -195,12 +195,12 @@ fn raise_nice_rlimit() {
         if libc::getrlimit(libc::RLIMIT_NICE, &mut lim) == 0 {
             let new_lim = libc::rlimit { rlim_cur: lim.rlim_max, rlim_max: lim.rlim_max };
             let result = libc::setrlimit(libc::RLIMIT_NICE, &new_lim);
-            eprintln!(
+            dlog!(
                 ">>> TAUX_PRIORITY RLIMIT_NICE before soft={} hard={} -> setrlimit result={}",
                 lim.rlim_cur, lim.rlim_max, result
             );
         } else {
-            eprintln!(">>> TAUX_PRIORITY getrlimit(RLIMIT_NICE) failed");
+            dlog!(">>> TAUX_PRIORITY getrlimit(RLIMIT_NICE) failed");
         }
     }
 }
@@ -392,10 +392,10 @@ fn apply_network_blocking(app: &tauri::AppHandle, id: u32, skip: bool) {
         "params": { "urls": patterns }
     }).to_string();
     if wv.send_dev_tools_message(enable.as_bytes()).is_err() || wv.send_dev_tools_message(set.as_bytes()).is_err() {
-        eprintln!(">>> TAUX_NETBLOCK: tab {} could not send the block list", id);
+        dlog!(">>> TAUX_NETBLOCK: tab {} could not send the block list", id);
         return;
     }
-    eprintln!(">>> TAUX_NETBLOCK: tab {} network blocking {} ({} patterns)", id, if on { "on" } else { "off" }, patterns.len());
+    dlog!(">>> TAUX_NETBLOCK: tab {} network blocking {} ({} patterns)", id, if on { "on" } else { "off" }, patterns.len());
 }
 
 #[cfg(webkit)]
@@ -688,7 +688,7 @@ fn eval_prompt_js(app: &tauri::AppHandle, call: &str) -> bool {
         font_js, QB_PROMPT_UI_JS, call
     );
     let ok = app.run_on_main_thread(move || {
-        eprintln!(">>> TAUX_PW: evaluating prompt JS on main thread");
+        dlog!(">>> TAUX_PW: evaluating prompt JS on main thread");
         let _ = wv.eval(&js);
     }).is_ok();
     ok
@@ -1463,23 +1463,23 @@ fn create_child_webview(window: &tauri::Window, id: u32, url: &str, visible: boo
         .on_download(move |_webview, event| {
             match event {
                 tauri::webview::DownloadEvent::Requested { url, .. } => {
-                    eprintln!("[QB_DEBUG] on_download Requested: url={} scheme={}", url, url.scheme());
+                    dlog!("[QB_DEBUG] on_download Requested: url={} scheme={}", url, url.scheme());
                     if url.scheme() != "http" && url.scheme() != "https" {
-                        eprintln!("[QB_DEBUG] on_download Requested: non-http(s) scheme, deferring to native handling");
+                        dlog!("[QB_DEBUG] on_download Requested: non-http(s) scheme, deferring to native handling");
                         return true;
                     }
 
                     let app = app_handle_for_downloads.clone();
                     let url_string = url.to_string();
                     let filename = derive_download_filename(&url);
-                    eprintln!("[QB_DEBUG] on_download Requested: spawning start_download for {} (filename={})", url_string, filename);
+                    dlog!("[QB_DEBUG] on_download Requested: spawning start_download for {} (filename={})", url_string, filename);
 
                     tauri::async_runtime::spawn(start_download(app, url_string, filename));
 
                     false
                 }
                 tauri::webview::DownloadEvent::Finished { path, success, .. } => {
-                    eprintln!("[QB_DEBUG] on_download Finished: success={} path={:?}", success, path);
+                    dlog!("[QB_DEBUG] on_download Finished: success={} path={:?}", success, path);
                     if success {
                         if let Some(saved_path) = path {
                             let name = saved_path
@@ -1499,7 +1499,7 @@ fn create_child_webview(window: &tauri::Window, id: u32, url: &str, visible: boo
                     true
                 }
                 _ => {
-                    eprintln!("[QB_DEBUG] on_download: hit an unhandled DownloadEvent variant (not Requested/Finished)");
+                    dlog!("[QB_DEBUG] on_download: hit an unhandled DownloadEvent variant (not Requested/Finished)");
                     true
                 }
             }
@@ -1520,7 +1520,7 @@ fn create_child_webview(window: &tauri::Window, id: u32, url: &str, visible: boo
         .on_page_load(move |wv, payload| {
 
             if payload.event() != tauri::webview::PageLoadEvent::Finished {
-                eprintln!(">>> TAUX_PROGRESS: Started fired for tab={}", id);
+                dlog!(">>> TAUX_PROGRESS: Started fired for tab={}", id);
                 note_nav_started(id);
                 blocker::reset_page(payload.url().as_str());
                 mem_burst_touch(40_000);
@@ -1555,12 +1555,12 @@ fn create_child_webview(window: &tauri::Window, id: u32, url: &str, visible: boo
                         id
                     )).ok();
                 } else {
-                    eprintln!(">>> TAUX_PROGRESS: no 'chrome' webview found (Started)");
+                    dlog!(">>> TAUX_PROGRESS: no 'chrome' webview found (Started)");
                 }
                 return;
             }
 
-            eprintln!(">>> TAUX_PROGRESS: Finished fired for tab={} url={}", id, payload.url().as_str().chars().take(120).collect::<String>());
+            dlog!(">>> TAUX_PROGRESS: Finished fired for tab={} url={}", id, payload.url().as_str().chars().take(120).collect::<String>());
             // Chromium's own "This site can't be reached" page: ask the frame tree, then swap in our error screen.
             if !qb_url_is_local(payload.url().as_str()) {
                 let app_err = wv.app_handle().clone();
@@ -1618,7 +1618,7 @@ push_bubble_overlay_soon(wv.app_handle());
                     id
                 )).ok();
             } else {
-                eprintln!(">>> TAUX_PROGRESS: no 'chrome' webview found (Finished)");
+                dlog!(">>> TAUX_PROGRESS: no 'chrome' webview found (Finished)");
             }
 
             let wv_clone = wv.clone();
@@ -1733,7 +1733,7 @@ push_bubble_overlay_soon(wv.app_handle());
                 tauri::async_runtime::spawn(async move {
                     let state = app.state::<TabState>();
                     if let Err(e) = new_tab(app.clone(), state, Some(uri)).await {
-                        eprintln!(">>> TAUX_POPUP: open tab failed: {}", e);
+                        dlog!(">>> TAUX_POPUP: open tab failed: {}", e);
                     }
                 });
             }
@@ -1945,7 +1945,7 @@ push_bubble_overlay_soon(wv.app_handle());
                         (webkit2gtk::CacheModel::WebBrowser, "WebBrowser")
                     };
                     ctx.set_cache_model(cache_model);
-                    eprintln!(">>> TAUX_CACHE: tab {} cache_model={}", id, cache_label);
+                    dlog!(">>> TAUX_CACHE: tab {} cache_model={}", id, cache_label);
 
                     let cached = cache_app_handle.state::<CachedWebContext>();
                     *cached.inner().0.lock().unwrap() = Some(MainThreadOnly(ctx));
@@ -1970,7 +1970,7 @@ push_bubble_overlay_soon(wv.app_handle());
                         (webkit2gtk::HardwareAccelerationPolicy::Never, "Never")
                     };
                     wk_settings.set_hardware_acceleration_policy(policy);
-                    eprintln!(">>> TAUX_GPU: tab {} hardware_acceleration_policy={}", id, policy_label);
+                    dlog!(">>> TAUX_GPU: tab {} hardware_acceleration_policy={}", id, policy_label);
 
                     {
                         let smooth: Option<bool> = {
@@ -1986,7 +1986,7 @@ push_bubble_overlay_soon(wv.app_handle());
                         };
                         if let Some(on) = smooth {
                             wk_settings.set_enable_smooth_scrolling(on);
-                            eprintln!(">>> TAUX_PERF: tab {} smooth_scrolling={}", id, on);
+                            dlog!(">>> TAUX_PERF: tab {} smooth_scrolling={}", id, on);
                         }
                     }
 
@@ -2003,7 +2003,7 @@ push_bubble_overlay_soon(wv.app_handle());
                             .unwrap_or(true)
                         };
                         wk_settings.set_media_playback_requires_user_gesture(block_autoplay);
-                        eprintln!(">>> TAUX_PERF: tab {} block_autoplay={}", id, block_autoplay);
+                        dlog!(">>> TAUX_PERF: tab {} block_autoplay={}", id, block_autoplay);
                     }
 
                     {
@@ -2052,7 +2052,7 @@ push_bubble_overlay_soon(wv.app_handle());
                             .unwrap_or(false)
                         };
                         wk_settings.set_enable_page_cache(!low_mem_pc);
-                        eprintln!(">>> TAUX_CACHE: tab {} page_cache={}", id, if low_mem_pc { "off" } else { "on" });
+                        dlog!(">>> TAUX_CACHE: tab {} page_cache={}", id, if low_mem_pc { "off" } else { "on" });
                     }
 
                     let js_disabled: bool = {
@@ -2075,7 +2075,7 @@ push_bubble_overlay_soon(wv.app_handle());
                     let effective_js_disabled = js_disabled && !is_local_page;
                     apply_script_block(&cache_app_handle, id, &wv, effective_js_disabled);
                 } else {
-                    eprintln!(">>> TAUX_GPU: tab {} - could not get WebKitSettings, hardware acceleration policy not applied", id);
+                    dlog!(">>> TAUX_GPU: tab {} - could not get WebKitSettings, hardware acceleration policy not applied", id);
                 }
 
                 wv.connect_permission_request(move |_wv, request| {
@@ -2097,7 +2097,7 @@ push_bubble_overlay_soon(wv.app_handle());
                         "other"
                     };
 
-                    eprintln!(">>> TAUX_PERM: request fired, origin={}, type={}", origin, perm_type);
+                    dlog!(">>> TAUX_PERM: request fired, origin={}, type={}", origin, perm_type);
 
                     let db_state = app_handle.state::<DbState>();
                     let decision = {
@@ -2109,11 +2109,11 @@ push_bubble_overlay_soon(wv.app_handle());
                         ).optional().ok().flatten()
                     };
 
-                    eprintln!(">>> TAUX_PERM: stored decision = {:?}", decision);
+                    dlog!(">>> TAUX_PERM: stored decision = {:?}", decision);
 
                     match decision.as_deref() {
-                        Some("allow") => { eprintln!(">>> TAUX_PERM: allowing"); request.allow(); true }
-                        Some("deny") => { eprintln!(">>> TAUX_PERM: denying"); request.deny(); true }
+                        Some("allow") => { dlog!(">>> TAUX_PERM: allowing"); request.allow(); true }
+                        Some("deny") => { dlog!(">>> TAUX_PERM: denying"); request.deny(); true }
                         _ => {
 
                             let pending = app_handle.state::<PendingPermissionRequest>();
@@ -2182,14 +2182,14 @@ push_bubble_overlay_soon(wv.app_handle());
                 let progress_tab_id = id;
                 wv.connect_notify_local(Some("estimated-load-progress"), move |webview, _pspec| {
                     let progress: f64 = webview.property("estimated-load-progress");
-                    eprintln!(">>> TAUX_PROGRESS: estimated-load-progress tab={} progress={}", progress_tab_id, progress);
+                    dlog!(">>> TAUX_PROGRESS: estimated-load-progress tab={} progress={}", progress_tab_id, progress);
                     if let Some(chrome_wv) = chrome_wv(&progress_app_handle) {
                         chrome_wv.eval(&format!(
                             "window.__qbSetLoadProgress && window.__qbSetLoadProgress({}, {});",
                             progress_tab_id, progress
                         )).ok();
                     } else {
-                        eprintln!(">>> TAUX_PROGRESS: no 'chrome' webview found (estimated-load-progress)");
+                        dlog!(">>> TAUX_PROGRESS: no 'chrome' webview found (estimated-load-progress)");
                     }
                 });
 
@@ -2197,7 +2197,7 @@ push_bubble_overlay_soon(wv.app_handle());
                 let audio_tab_id = id;
                 wv.connect_notify_local(Some("is-playing-audio"), move |webview, _pspec| {
                     let playing: bool = webview.property("is-playing-audio");
-                    eprintln!(">>> TAUX_AUDIO: is-playing-audio notify fired, playing={}", playing);
+                    dlog!(">>> TAUX_AUDIO: is-playing-audio notify fired, playing={}", playing);
 
                     let debounce_state = audio_app_handle.state::<AudioDebounceState>();
                     if let Some(source_id) = debounce_state.0.lock().unwrap().remove(&audio_tab_id) {
@@ -2263,7 +2263,7 @@ push_bubble_overlay_soon(wv.app_handle());
                         .map(|parsed| derive_download_filename(&parsed))
                         .unwrap_or_else(|| "download".to_string());
 
-                    eprintln!("[QB_DEBUG] decide_policy: unsupported mime, routing '{}' through start_download (filename={})", uri, filename);
+                    dlog!("[QB_DEBUG] decide_policy: unsupported mime, routing '{}' through start_download (filename={})", uri, filename);
 
                     let app = decide_policy_app_handle.clone();
                     tauri::async_runtime::spawn(start_download(app, uri, filename));
@@ -2305,7 +2305,7 @@ fn force_gtk_bounds(webview: &tauri::Webview, x: i32, y: i32, w: i32, h: i32) {
         } else {
             let Some(parent) = widget.parent() else { return; };
             let Ok(gtk_box) = parent.downcast::<gtk::Box>() else {
-                eprintln!(">>> TAUX_DEBUG: expected GtkBox, found something else - aborting Fixed setup");
+                dlog!(">>> TAUX_DEBUG: expected GtkBox, found something else - aborting Fixed setup");
                 return;
             };
             let new_fixed = gtk::Fixed::new();
@@ -2353,7 +2353,7 @@ fn embed_gtk_widget_in_fixed(app: &tauri::AppHandle, widget: &gtk::Widget, x: i3
         guard.as_ref().map(|f| f.0.clone())
     };
     let Some(fixed) = fixed else {
-        eprintln!(">>> TAUX_DEVTOOLS: no shared Fixed container yet - can't dock inspector");
+        dlog!(">>> TAUX_DEVTOOLS: no shared Fixed container yet - can't dock inspector");
         return;
     };
 
@@ -2361,7 +2361,7 @@ fn embed_gtk_widget_in_fixed(app: &tauri::AppHandle, widget: &gtk::Widget, x: i3
         .parent()
         .map(|p| p == fixed.clone().upcast::<gtk::Widget>())
         .unwrap_or(false);
-    eprintln!(">>> TAUX_DEVTOOLS: embed x={} y={} w={} h={} already_in_fixed={}", x, y, w, h, already_in_fixed);
+    dlog!(">>> TAUX_DEVTOOLS: embed x={} y={} w={} h={} already_in_fixed={}", x, y, w, h, already_in_fixed);
 
     if !already_in_fixed {
         if let Some(old_parent) = widget.parent() {
@@ -2379,9 +2379,9 @@ fn embed_gtk_widget_in_fixed(app: &tauri::AppHandle, widget: &gtk::Widget, x: i3
 
     if let Some(gdk_win) = widget.window() {
         gdk_win.raise();
-        eprintln!(">>> TAUX_DEVTOOLS: raised inspector gdk window");
+        dlog!(">>> TAUX_DEVTOOLS: raised inspector gdk window");
     } else {
-        eprintln!(">>> TAUX_DEVTOOLS: inspector widget has NO gdk window to raise");
+        dlog!(">>> TAUX_DEVTOOLS: inspector widget has NO gdk window to raise");
     }
 }
 
@@ -2432,7 +2432,7 @@ fn overlay_inspector_over_tab(app: &tauri::AppHandle, inspector: &webkit2gtk::We
 
     match inspector.web_view() {
         Some(insp_view) => {
-            eprintln!(">>> TAUX_DEVTOOLS: got inspector web_view for {}, height={}", label, devtools_h);
+            dlog!(">>> TAUX_DEVTOOLS: got inspector web_view for {}, height={}", label, devtools_h);
             let insp_widget = insp_view.upcast::<gtk::Widget>();
             let y = chrome_h() + (usable_h - devtools_h);
             embed_gtk_widget_in_fixed(app, &insp_widget, 0, y as i32, w as i32, devtools_h as i32);
@@ -2442,7 +2442,7 @@ fn overlay_inspector_over_tab(app: &tauri::AppHandle, inspector: &webkit2gtk::We
             }
         }
         None => {
-            eprintln!(">>> TAUX_DEVTOOLS: inspector.web_view() returned None for {}", label);
+            dlog!(">>> TAUX_DEVTOOLS: inspector.web_view() returned None for {}", label);
         }
     }
 
@@ -2464,7 +2464,7 @@ fn hook_inspector_layering(app: &tauri::AppHandle, inspector: &webkit2gtk::WebIn
     let attach_app = app.clone();
     let attach_label = label.to_string();
     inspector.connect_attach(move |insp| {
-        eprintln!(">>> TAUX_DEVTOOLS: attach fired, {}", attach_label);
+        dlog!(">>> TAUX_DEVTOOLS: attach fired, {}", attach_label);
         overlay_inspector_over_tab(&attach_app, insp, &attach_label);
         true
     });
@@ -2472,7 +2472,7 @@ fn hook_inspector_layering(app: &tauri::AppHandle, inspector: &webkit2gtk::WebIn
     let bring_front_app = app.clone();
     let bring_front_label = label.to_string();
     inspector.connect_bring_to_front(move |insp| {
-        eprintln!(">>> TAUX_DEVTOOLS: bring-to-front fired, {}", bring_front_label);
+        dlog!(">>> TAUX_DEVTOOLS: bring-to-front fired, {}", bring_front_label);
         overlay_inspector_over_tab(&bring_front_app, insp, &bring_front_label);
         true
     });
@@ -2480,7 +2480,7 @@ fn hook_inspector_layering(app: &tauri::AppHandle, inspector: &webkit2gtk::WebIn
     let open_app = app.clone();
     let open_label = label.to_string();
     inspector.connect_open_window(move |insp| {
-        eprintln!(">>> TAUX_DEVTOOLS: open-window fired, {}", open_label);
+        dlog!(">>> TAUX_DEVTOOLS: open-window fired, {}", open_label);
         overlay_inspector_over_tab(&open_app, insp, &open_label);
         true
     });
@@ -2494,7 +2494,7 @@ fn hook_inspector_layering(app: &tauri::AppHandle, inspector: &webkit2gtk::WebIn
     let closed_app = app.clone();
     let closed_label = label.to_string();
     inspector.connect_closed(move |_insp| {
-        eprintln!(">>> TAUX_DEVTOOLS: closed fired, {}", closed_label);
+        dlog!(">>> TAUX_DEVTOOLS: closed fired, {}", closed_label);
         if let Some(cid) = closed_label.strip_prefix("tab-").and_then(|x| x.parse::<u32>().ok()) {
             let owned = closed_app.try_state::<DevtoolsOwner>()
                 .map(|o| o.0.lock().unwrap().map(|(id, _)| id == cid).unwrap_or(false))
@@ -3530,7 +3530,7 @@ fn cookie_track_event(tab: u32, method: &str, params: &[u8]) {
             if name.is_empty() { continue; }
             if !st.sources.iter().any(|(n, u)| n == name && *u == url) {
                 if st.sources.len() >= 400 { st.sources.remove(0); }
-                eprintln!(">>> TAUX_COOKIESRC: tab {} cookie '{}' set by {}", tab, name, url);
+                dlog!(">>> TAUX_COOKIESRC: tab {} cookie '{}' set by {}", tab, name, url);
                 st.sources.push((name.to_string(), url.clone()));
             }
         }
@@ -3554,14 +3554,14 @@ async fn qb_cdp_call_tab(app: &tauri::AppHandle, tab: u32, method: &str, params:
     COOKIE_WAITERS.lock().unwrap_or_else(|e| e.into_inner()).push((mid, tx));
     let msg = serde_json::json!({ "id": mid, "method": method, "params": params }).to_string();
     if wv.send_dev_tools_message(msg.as_bytes()).is_err() {
-        eprintln!(">>> TAUX_COOKIES: {} send failed", method);
+        dlog!(">>> TAUX_COOKIES: {} send failed", method);
         COOKIE_WAITERS.lock().unwrap_or_else(|e| e.into_inner()).retain(|e| e.0 != mid);
         return None;
     }
     match tokio::time::timeout(std::time::Duration::from_secs(3), rx).await {
         Ok(Ok(Some(bytes))) => Some(serde_json::from_slice(&bytes).unwrap_or(serde_json::Value::Null)),
         other => {
-            eprintln!(">>> TAUX_COOKIES: {} got no usable reply: {}", method, if other.is_err() { "timeout" } else { "error result" });
+            dlog!(">>> TAUX_COOKIES: {} got no usable reply: {}", method, if other.is_err() { "timeout" } else { "error result" });
             COOKIE_WAITERS.lock().unwrap_or_else(|e| e.into_inner()).retain(|e| e.0 != mid);
             None
         }
@@ -3625,7 +3625,7 @@ async fn site_menu_cookies(app: tauri::AppHandle) -> SiteCookieReport {
     if tracking { qb_ensure_net_tracking(&app).await; }
     let page_site = qb_registrable(&qb_url_host(&site_menu_current_url(&app)));
     let got = qb_site_cookies(&app).await;
-    eprintln!(">>> TAUX_COOKIES: url={} cookies={} tracking={}", site_menu_current_url(&app), got.as_ref().map(|v| v.0.len().to_string()).unwrap_or_else(|| "none (call failed)".into()), tracking);
+    dlog!(">>> TAUX_COOKIES: url={} cookies={} tracking={}", site_menu_current_url(&app), got.as_ref().map(|v| v.0.len().to_string()).unwrap_or_else(|| "none (call failed)".into()), tracking);
     let (list, resources) = got.unwrap_or_default();
     let tab = qb_active_tab(&app);
     let sources: Vec<(String, String)> = COOKIE_SRC.lock().unwrap_or_else(|e| e.into_inner())
@@ -4002,8 +4002,8 @@ fn tab_group_menu(app: tauri::AppHandle, id: u32, x: f64, y: f64) -> Result<(), 
                 .build()
         })();
         match built {
-            Ok(menu) => { if let Err(e) = menu.popup_at(window, LogicalPosition::new(x, y)) { eprintln!(">>> tab_group_menu popup failed: {e}"); } }
-            Err(e) => eprintln!(">>> tab_group_menu build failed: {e}"),
+            Ok(menu) => { if let Err(e) = menu.popup_at(window, LogicalPosition::new(x, y)) { dlog!(">>> tab_group_menu popup failed: {e}"); } }
+            Err(e) => dlog!(">>> tab_group_menu build failed: {e}"),
         }
     }).map_err(|e| e.to_string())
 }
@@ -4572,7 +4572,7 @@ fn web_process_cpu_snapshot() -> HashMap<u32, u64> {
 
 #[cfg(not(webkit))]
 async fn cef_assign_tab_pids(app: &tauri::AppHandle, active_id: u32) {
-    eprintln!(">>> PIDDBG tick active={} limit={}", active_id, RENDERER_LIMIT.load(Ordering::SeqCst));
+    dlog!(">>> PIDDBG tick active={} limit={}", active_id, RENDERER_LIMIT.load(Ordering::SeqCst));
     if RENDERER_LIMIT.load(Ordering::SeqCst) == 1 { return; }
     let ids: Vec<u32> = {
         let minimized: Vec<u32> = app.try_state::<MinimizedTabs>().map(|m| m.0.lock().unwrap().clone()).unwrap_or_default();
@@ -4586,27 +4586,27 @@ async fn cef_assign_tab_pids(app: &tauri::AppHandle, active_id: u32) {
         }
         v
     };
-        eprintln!(">>> PIDDBG candidate ids={:?}", ids);
+        dlog!(">>> PIDDBG candidate ids={:?}", ids);
     for id in ids {
         let app2 = app.clone();
         let res = tauri::async_runtime::spawn_blocking(move || verify_tab_pid(&app2, id)).await;
-                eprintln!(">>> PIDDBG tab={} verify -> {:?}", id, res);
+                dlog!(">>> PIDDBG tab={} verify -> {:?}", id, res);
         if let Ok(Err(reason)) = &res {
             static LAST: std::sync::OnceLock<Mutex<HashMap<u32, String>>> = std::sync::OnceLock::new();
             let mut last = LAST.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner());
             if last.get(&id) != Some(reason) {
-                eprintln!(">>> TAUX_PID_RECHECK tab={} could not be matched to a renderer: {} (renderers seen: {:?})",
+                dlog!(">>> TAUX_PID_RECHECK tab={} could not be matched to a renderer: {} (renderers seen: {:?})",
                     id, reason, web_process_cpu_snapshot().keys().collect::<Vec<_>>());
                 last.insert(id, reason.clone());
             }
         }
         if let Ok(Ok(pid)) = res {
-                    eprintln!(">>> PIDDBG tab={} probe picked pid={} protected={}", id, pid, is_protected_pid(app, pid));
+                    dlog!(">>> PIDDBG tab={} probe picked pid={} protected={}", id, pid, is_protected_pid(app, pid));
             if is_protected_pid(app, pid) { continue; }
             let joins_frozen = !is_hard_frozen(id)
                 && hard_frozen_map().lock().map(|m| m.values().any(|(p, _)| *p == pid)).unwrap_or(false);
             if joins_frozen {
-                eprintln!(">>> TAUX_PID_RECHECK tab={} lives in frozen renderer {}; thawing it", id, pid);
+                dlog!(">>> TAUX_PID_RECHECK tab={} lives in frozen renderer {}; thawing it", id, pid);
                 let victim = hard_frozen_map().lock().ok()
                     .and_then(|m| m.iter().find(|(_, (p, _))| *p == pid).map(|(i, _)| *i));
                 if let Some(v) = victim { hard_unfreeze_tab(app, v, "a tab was matched into this frozen renderer"); }
@@ -4617,17 +4617,17 @@ async fn cef_assign_tab_pids(app: &tauri::AppHandle, active_id: u32) {
             if held_by_other && !shared_freeze_enabled(app) {
                 if id == active_id {
                     for o in tabs.iter_mut().filter(|o| o.id != id && o.pid == Some(pid)) {
-                        eprintln!(">>> TAUX_PID_RECHECK pid {} moved from tab {} to active tab {}", pid, o.id, id);
+                        dlog!(">>> TAUX_PID_RECHECK pid {} moved from tab {} to active tab {}", pid, o.id, id);
                         o.pid = None;
                     }
                 } else {
-                    eprintln!(">>> TAUX_PID_RECHECK tab={} ignored: pid {} already belongs to another tab", id, pid);
+                    dlog!(">>> TAUX_PID_RECHECK tab={} ignored: pid {} already belongs to another tab", id, pid);
                     continue;
                 }
             }
             if let Some(t) = tabs.iter_mut().find(|t| t.id == id) {
                 if t.pid != Some(pid) {
-                    eprintln!(">>> TAUX_PID_RECHECK tab={} matched to renderer pid {} by CPU probe (was {:?})", id, pid, t.pid);
+                    dlog!(">>> TAUX_PID_RECHECK tab={} matched to renderer pid {} by CPU probe (was {:?})", id, pid, t.pid);
                     t.pid = Some(pid);
                 }
             }
@@ -4842,11 +4842,11 @@ fn reresolve_tab_pid(app: &tauri::AppHandle, id: u32) -> bool {
 
     if let Some(np) = new_pid {
         if Some(np) != current {
-            eprintln!(">>> TAUX_PID_RECHECK tab={} pid {:?} -> {} (alive_before={})", id, current, np, current_alive);
+            dlog!(">>> TAUX_PID_RECHECK tab={} pid {:?} -> {} (alive_before={})", id, current, np, current_alive);
             tabs[idx].pid = Some(np);
         }
     } else if !current_alive {
-        eprintln!(">>> TAUX_PID_RECHECK tab={} pid {:?} has no working process and no candidate (free={:?})", id, current, free);
+        dlog!(">>> TAUX_PID_RECHECK tab={} pid {:?} has no working process and no candidate (free={:?})", id, current, free);
     }
     tabs[idx].pid.map(|p| works(p)).unwrap_or(false)
 }
@@ -4915,7 +4915,7 @@ fn kill_orphaned_webkit() {
 }
 
 fn hf_log(msg: &str) {
-    eprintln!(">>> TAUX_HARDFREEZE: {}", msg);
+    dlog!(">>> TAUX_HARDFREEZE: {}", msg);
 }
 
 fn read_db_setting(app: &tauri::AppHandle, key: &str) -> Option<String> {
@@ -5582,7 +5582,7 @@ fn set_process_priority(pid: u32, niceness: i32) {
         }
     }
     if let Some((tid, err)) = last_err {
-        eprintln!(">>> TAUX_PRIORITY setpriority pid={} tid={} -> {} FAILED: {}", pid, tid, niceness, err);
+        dlog!(">>> TAUX_PRIORITY setpriority pid={} tid={} -> {} FAILED: {}", pid, tid, niceness, err);
     }
 }
 
@@ -5771,9 +5771,9 @@ fn soft_freeze_tab(app: &tauri::AppHandle, id: u32) {
     if let Some(wv) = app.get_webview(&tab_label(id)) {
         let script = QB_SOFT_FREEZE_JS.replace("__QB_TAB_ID__", &id.to_string());
         if let Err(e) = wv.eval(&script) {
-            eprintln!(">>> TAUX_FREEZE soft-freeze eval id={} FAILED: {}", id, e);
+            dlog!(">>> TAUX_FREEZE soft-freeze eval id={} FAILED: {}", id, e);
         } else {
-            eprintln!(">>> TAUX_FREEZE soft-freeze id={} ok", id);
+            dlog!(">>> TAUX_FREEZE soft-freeze id={} ok", id);
         }
     }
 }
@@ -5781,9 +5781,9 @@ fn soft_freeze_tab(app: &tauri::AppHandle, id: u32) {
 fn soft_unfreeze_tab(app: &tauri::AppHandle, id: u32) {
     if let Some(wv) = app.get_webview(&tab_label(id)) {
         if let Err(e) = wv.eval(QB_SOFT_UNFREEZE_JS) {
-            eprintln!(">>> TAUX_FREEZE soft-unfreeze eval id={} FAILED: {}", id, e);
+            dlog!(">>> TAUX_FREEZE soft-unfreeze eval id={} FAILED: {}", id, e);
         } else {
-            eprintln!(">>> TAUX_FREEZE soft-unfreeze id={} ok", id);
+            dlog!(">>> TAUX_FREEZE soft-unfreeze id={} ok", id);
         }
     }
 }
@@ -5925,23 +5925,23 @@ fn pin_bar_pid_soon(app: tauri::AppHandle) {
             if let Some(c) = app.get_webview("chrome") {
                 if let Some(pid) = probe_renderer_pid(&|js| c.eval(js).is_ok()) {
                     BAR_RENDERER_PID.store(pid, Ordering::SeqCst);
-                    eprintln!(">>> TAUX_BAR_PID: tab bar renderer is pid {}", pid);
+                    dlog!(">>> TAUX_BAR_PID: tab bar renderer is pid {}", pid);
                     let shared = app.state::<TabState>().tabs.lock().unwrap_or_else(|e| e.into_inner())
                         .iter().any(|t| t.pid == Some(pid));
-                    if shared { eprintln!(">>> TAUX_BAR_PID: WARNING a tab is mapped to the bar's pid"); }
+                    if shared { dlog!(">>> TAUX_BAR_PID: WARNING a tab is mapped to the bar's pid"); }
                     return;
                 }
             }
             std::thread::sleep(std::time::Duration::from_millis(800));
         }
-        eprintln!(">>> TAUX_BAR_PID: could not identify the bar's renderer; falling back to the oldest-renderer guess");
+        dlog!(">>> TAUX_BAR_PID: could not identify the bar's renderer; falling back to the oldest-renderer guess");
     });
 }
 #[cfg(webkit)]
 fn pin_bar_pid_soon(_app: tauri::AppHandle) {}
 
 async fn rebuild_chrome_bar(app: &tauri::AppHandle) {
-    eprintln!(">>> TAUX_BAR: tab bar is dead or hung, rebuilding it");
+    dlog!(">>> TAUX_BAR: tab bar is dead or hung, rebuilding it");
     let old_pid = bar_pid();
     BAR_BEAT_MS.store(0, Ordering::SeqCst);
     BAR_RENDERER_PID.store(0, Ordering::SeqCst);
@@ -5955,7 +5955,7 @@ async fn rebuild_chrome_bar(app: &tauri::AppHandle) {
         }
     }
     let Some(win) = app.get_window("main") else { return };
-    if let Err(e) = create_chrome_webview(&win) { eprintln!(">>> TAUX_BAR: rebuild failed: {}", e); return; }
+    if let Err(e) = create_chrome_webview(&win) { dlog!(">>> TAUX_BAR: rebuild failed: {}", e); return; }
     *app.state::<TabState>().last_click_regions.lock().unwrap() = None;
     tokio::time::sleep(std::time::Duration::from_millis(500)).await;
     if let Some(c) = app.get_webview("chrome") {
@@ -5991,7 +5991,7 @@ fn start_ui_watchdog(app: tauri::AppHandle) {
                     if proc_is_stopped(p) {
                         unsafe { libc::kill(p as libc::pid_t, libc::SIGCONT); }
                         hf_log(&format!("WATCHDOG: bar pid {} was stopped, resumed", p));
-                        eprintln!(">>> TAUX_BAR: WATCHDOG bar pid {} was stopped, resumed", p);
+                        dlog!(">>> TAUX_BAR: WATCHDOG bar pid {} was stopped, resumed", p);
                         if beat != 0 { BAR_BEAT_MS.store(now, Ordering::SeqCst); }
                         continue;
                     }
@@ -6021,7 +6021,7 @@ fn start_ui_watchdog(app: tauri::AppHandle) {
                     }
                 }
                 if age > 20_000 {
-                    eprintln!(">>> TAUX_MONITOR: no stats poll for {}s, closing the hung monitor window", age / 1000);
+                    dlog!(">>> TAUX_MONITOR: no stats poll for {}s, closing the hung monitor window", age / 1000);
                     let _ = w.destroy();
                     *app.state::<SysMonitorState>().system_monitor_pid.lock().unwrap_or_else(|e| e.into_inner()) = None;
                 }
@@ -6095,9 +6095,9 @@ fn chrome_alert(app: &tauri::AppHandle, msg: &str) {
                 .replace("__MSG__", &serde_json::to_string(msg).unwrap_or_else(|_| "\"\"".into()))
                 .replace("__KIND__", &serde_json::to_string(kind).unwrap_or_else(|_| "\"info\"".into()));
             let r = c.eval(&script);
-            eprintln!(">>> TAUX_ALERT tab bar toast \"{}\" eval_ok={}", msg, r.is_ok());
+            dlog!(">>> TAUX_ALERT tab bar toast \"{}\" eval_ok={}", msg, r.is_ok());
         }
-        None => eprintln!(">>> TAUX_ALERT could not show \"{}\": no chrome webview", msg),
+        None => dlog!(">>> TAUX_ALERT could not show \"{}\": no chrome webview", msg),
     }
 }
 
@@ -6131,7 +6131,7 @@ fn probe_watch(app: tauri::AppHandle, id: u32, secs: u64, label: &'static str) {
             tokio::time::sleep(std::time::Duration::from_secs(2)).await;
             elapsed += 2;
             let top = probe_top_procs(&mut proc_prev, 2.0);
-            eprintln!(">>> TAUX_PROBE[{}]   busiest helpers: {}", label,
+            dlog!(">>> TAUX_PROBE[{}]   busiest helpers: {}", label,
                 top.iter().map(|(p, c, k)| format!("pid {} {:.0}% ({})", p, c, k)).collect::<Vec<_>>().join(", "));
             if label == "cpu" && elapsed >= 4 && elapsed <= secs {
                 if let Some((p, c, k)) = top.first() {
@@ -6140,7 +6140,7 @@ fn probe_watch(app: tauri::AppHandle, id: u32, secs: u64, label: &'static str) {
                         let mut tabs = st.tabs.lock().unwrap_or_else(|e| e.into_inner());
                         if let Some(t) = tabs.iter_mut().find(|t| t.id == id) {
                             if t.pid != Some(*p) {
-                                eprintln!(">>> TAUX_PROBE[cpu] tab {} was matched to pid {:?} but the burn is in pid {}: rematched", id, t.pid, p);
+                                dlog!(">>> TAUX_PROBE[cpu] tab {} was matched to pid {:?} but the burn is in pid {}: rematched", id, t.pid, p);
                                 t.pid = Some(*p);
                             }
                         }
@@ -6152,7 +6152,7 @@ fn probe_watch(app: tauri::AppHandle, id: u32, secs: u64, label: &'static str) {
                 let tabs = st.tabs.lock().unwrap_or_else(|e| e.into_inner());
                 match tabs.iter().find(|t| t.id == id) {
                     Some(t) => (t.pid, t.frozen, t.suspended),
-                    None => { eprintln!(">>> TAUX_PROBE[{}]: tab {} is gone, stopping", label, id); return; }
+                    None => { dlog!(">>> TAUX_PROBE[{}]: tab {} is gone, stopping", label, id); return; }
                 }
             };
             let (hb_age, hot, warned) = match app.try_state::<TabHealthState>() {
@@ -6166,7 +6166,7 @@ fn probe_watch(app: tauri::AppHandle, id: u32, secs: u64, label: &'static str) {
             let ticks = pid.and_then(proc_cpu_ticks);
             let cpu_pct = match (ticks, last_ticks) { (Some(n), Some(o)) => Some(n.saturating_sub(o) as f64 / 2.0), _ => None };
             last_ticks = ticks;
-            eprintln!(
+            dlog!(
                 ">>> TAUX_PROBE[{}] t+{}s tab={} pid={:?} cpu={} heartbeat_age={} hot_ticks={}/5 warned={} frozen={} suspended={}",
                 label, elapsed, id, pid,
                 cpu_pct.map(|c| format!("{:.0}%", c)).unwrap_or_else(|| "?".into()),
@@ -6174,7 +6174,7 @@ fn probe_watch(app: tauri::AppHandle, id: u32, secs: u64, label: &'static str) {
                 hot, warned, frozen, suspended
             );
         }
-        eprintln!(">>> TAUX_PROBE[{}]: finished watching tab {}", label, id);
+        dlog!(">>> TAUX_PROBE[{}]: finished watching tab {}", label, id);
     });
 }
 
@@ -6220,7 +6220,7 @@ fn raise_gtk_widget(webview: &tauri::Webview) {
             use gtk::prelude::*;
             if let Some(gdk_win) = widget.window() {
                 gdk_win.raise();
-                eprintln!(">>> TAUX_DEVTOOLS: re-raised inspector above chrome/tab");
+                dlog!(">>> TAUX_DEVTOOLS: re-raised inspector above chrome/tab");
             }
         }
     }
@@ -6360,7 +6360,7 @@ async fn recycle_shared_renderer(app: tauri::AppHandle, pid: u32, before_mb: u64
         .filter(|t| t.id != active && !t.suspended)
         .map(|t| t.id)
         .collect();
-    eprintln!(
+    dlog!(
         ">>> TAUX_RECYCLE: renderer {} holds {} MB, suspending {:?}, rebuilding tab {}",
         pid, before_mb, others, active
     );
@@ -6368,7 +6368,7 @@ async fn recycle_shared_renderer(app: tauri::AppHandle, pid: u32, before_mb: u64
         let _ = suspend_tab_force(app.clone(), app.state::<TabState>(), id, manual).await;
     }
     if (!manual && !user_is_away(&app)) || recycle_blocker(&app, manual).is_some() {
-        eprintln!(">>> TAUX_RECYCLE: aborted, user came back or a tab became busy");
+        dlog!(">>> TAUX_RECYCLE: aborted, user came back or a tab became busy");
         return;
     }
     if let Some(wv) = app.get_webview(&tab_label(active)) {
@@ -6376,25 +6376,25 @@ async fn recycle_shared_renderer(app: tauri::AppHandle, pid: u32, before_mb: u64
     }
     if is_web_process_pid(pid) && pid_is_our_descendant(pid) && !is_protected_pid(&app, pid) {
         let rc = unsafe { libc::kill(pid as libc::pid_t, libc::SIGKILL) };
-        eprintln!(">>> TAUX_RECYCLE: SIGKILL renderer {} rc={}", pid, rc);
+        dlog!(">>> TAUX_RECYCLE: SIGKILL renderer {} rc={}", pid, rc);
         for _ in 0..40 {
             if !std::path::Path::new(&format!("/proc/{}", pid)).exists() {
                 break;
             }
             tokio::time::sleep(std::time::Duration::from_millis(50)).await;
         }
-        eprintln!(
+        dlog!(
             ">>> TAUX_RECYCLE: renderer {} gone={}",
             pid,
             !std::path::Path::new(&format!("/proc/{}", pid)).exists()
         );
     } else {
-        eprintln!(">>> TAUX_RECYCLE: pid {} failed the safety checks, not killing", pid);
+        dlog!(">>> TAUX_RECYCLE: pid {} failed the safety checks, not killing", pid);
     }
     let _ = hard_reload_tab(app.clone(), app.state::<TabState>(), active).await;
     tokio::time::sleep(std::time::Duration::from_secs(4)).await;
     let after = shared_renderer_pid(&app);
-    eprintln!(
+    dlog!(
         ">>> TAUX_RECYCLE: old renderer {} ({} MB) done, renderer now {:?}",
         pid, before_mb, after
     );
@@ -6437,11 +6437,11 @@ fn start_renderer_recycle_monitor(app: &tauri::AppHandle) {
                 continue;
             }
             if let Some(reason) = recycle_blocker(&app, false) {
-                eprintln!(">>> TAUX_RECYCLE: wanted (renderer {} MB, avail {}/{} MB) but blocked: {}", mb, avail_mb, total_mb, reason);
+                dlog!(">>> TAUX_RECYCLE: wanted (renderer {} MB, avail {}/{} MB) but blocked: {}", mb, avail_mb, total_mb, reason);
                 continue;
             }
             LAST_MS.store(now_ms(), Ordering::SeqCst);
-            eprintln!(">>> TAUX_RECYCLE: trigger renderer_high={} ram_low={} (renderer {} MB, avail {}/{} MB)", renderer_high, ram_low, mb, avail_mb, total_mb);
+            dlog!(">>> TAUX_RECYCLE: trigger renderer_high={} ram_low={} (renderer {} MB, avail {}/{} MB)", renderer_high, ram_low, mb, avail_mb, total_mb);
             recycle_shared_renderer(app.clone(), pid, mb, true).await;
         }
     });
@@ -6511,7 +6511,7 @@ fn kill_renderer_for_tab(app: &tauri::AppHandle, id: u32, pid: u32, why: &str) -
     if is_protected_pid(app, pid) || !is_web_process_pid(pid) || !pid_is_our_descendant(pid) { return false; }
     let pss_mb = read_pss_kb(pid).unwrap_or(0) / 1024;
     if pss_mb < MIN_KILL_MB {
-        eprintln!(">>> TAUX_KILL: not killing pid {} for tab {} ({} MB is under {} MB, why={}) - match may be wrong", pid, id, pss_mb, MIN_KILL_MB, why);
+        dlog!(">>> TAUX_KILL: not killing pid {} for tab {} ({} MB is under {} MB, why={}) - match may be wrong", pid, id, pss_mb, MIN_KILL_MB, why);
         return false;
     }
     let also_mapped: Vec<u32> = match app.try_state::<TabState>() {
@@ -6521,7 +6521,7 @@ fn kill_renderer_for_tab(app: &tauri::AppHandle, id: u32, pid: u32, why: &str) -
     };
     let mb = read_pss_kb(pid).unwrap_or(0) / 1024;
     let rc = unsafe { libc::kill(pid as libc::pid_t, libc::SIGKILL) };
-    eprintln!(">>> TAUX_KILL: SIGKILLed renderer {} for tab {} ({} MB, rc={}, why={}, also_mapped_to={:?})", pid, id, mb, rc, why, also_mapped);
+    dlog!(">>> TAUX_KILL: SIGKILLed renderer {} for tab {} ({} MB, rc={}, why={}, also_mapped_to={:?})", pid, id, mb, rc, why, also_mapped);
     if rc == 0 {
         if let Some(st) = app.try_state::<TabState>() {
             for t in st.tabs.lock().unwrap_or_else(|e| e.into_inner()).iter_mut().filter(|t| t.pid == Some(pid)) {
@@ -6538,7 +6538,7 @@ fn watch_old_renderer(app: &tauri::AppHandle, id: u32, old_pid: Option<u32>) {
     std::thread::spawn(move || {
         std::thread::sleep(std::time::Duration::from_secs(3));
         if !std::path::Path::new(&format!("/proc/{}", pid)).exists() {
-            eprintln!(">>> TAUX_HUNG_NAV: old renderer pid {} of tab {} is gone, memory returned", pid, id);
+            dlog!(">>> TAUX_HUNG_NAV: old renderer pid {} of tab {} is gone, memory returned", pid, id);
             return;
         }
         let used_by_tab = app.try_state::<TabState>()
@@ -6547,21 +6547,21 @@ fn watch_old_renderer(app: &tauri::AppHandle, id: u32, old_pid: Option<u32>) {
         let is_ui = is_protected_pid(&app, pid);
         let is_renderer = is_web_process_pid(pid) && pid_is_our_descendant(pid);
         if used_by_tab || is_ui || !is_renderer {
-            eprintln!(">>> TAUX_HUNG_NAV: pid {} survived but not killing (used_by_tab={} is_ui={} renderer={})", pid, used_by_tab, is_ui, is_renderer);
+            dlog!(">>> TAUX_HUNG_NAV: pid {} survived but not killing (used_by_tab={} is_ui={} renderer={})", pid, used_by_tab, is_ui, is_renderer);
             return;
         }
         let mb = read_pss_kb(pid).unwrap_or(0) / 1024;
         if mb < MIN_KILL_MB {
-            eprintln!(">>> TAUX_HUNG_NAV: orphan pid {} of tab {} is only {} MB, leaving it", pid, id, mb);
+            dlog!(">>> TAUX_HUNG_NAV: orphan pid {} of tab {} is only {} MB, leaving it", pid, id, mb);
             return;
         }
         let rc = unsafe { libc::kill(pid as libc::pid_t, libc::SIGKILL) };
-        eprintln!(">>> TAUX_HUNG_NAV: SIGKILLed orphaned renderer {} of tab {} ({} MB, rc={})", pid, id, mb, rc);
+        dlog!(">>> TAUX_HUNG_NAV: SIGKILLed orphaned renderer {} of tab {} ({} MB, rc={})", pid, id, mb, rc);
     });
 }
 
 fn restart_hung_tab(app: &tauri::AppHandle, id: u32) {
-    eprintln!(">>> TAUX_HUNG_NAV: tab {} is not responding, rebuilding its webview", id);
+    dlog!(">>> TAUX_HUNG_NAV: tab {} is not responding, rebuilding its webview", id);
     chrome_alert(app, "Tab wasn't responding - restarted it");
     let app2 = app.clone();
     tauri::async_runtime::spawn(async move {
@@ -6740,10 +6740,10 @@ fn repair_torn_window(app: &tauri::AppHandle, win: u32) {
         .map(|m| m.0.lock().unwrap_or_else(|e| e.into_inner()).clone())
         .unwrap_or_default();
     let mut active = active_of(app, win);
-    eprintln!(">>> REPAIR win={} size={}x{} tabs={:?} active={} cur_win={}", win, size.width, size.height, ids, active, cur_win());
+    dlog!(">>> REPAIR win={} size={}x{} tabs={:?} active={} cur_win={}", win, size.width, size.height, ids, active, cur_win());
     if !ids.contains(&active) || minimized.contains(&active) {
         let Some(&fix) = ids.iter().find(|i| !minimized.contains(i)) else { return };
-        eprintln!(">>> REPAIR win={} active {} -> {}", win, active, fix);
+        dlog!(">>> REPAIR win={} active {} -> {}", win, active, fix);
         set_active_of(app, win, fix);
         active = fix;
     }
@@ -6774,7 +6774,7 @@ fn recover_stuck_dock_preview(app: &tauri::AppHandle, win: u32) {
         match *g { Some((f, _, _, _)) if f == win => g.take(), _ => None }
     };
     let Some((_, target, w, h)) = pending else { return };
-    eprintln!(">>> DOCK stuck preview recovered: win={} target={} size={}x{}", win, target, w, h);
+    dlog!(">>> DOCK stuck preview recovered: win={} target={} size={}x{}", win, target, w, h);
     clear_preview(app, target, false);
     let size = tauri::PhysicalSize::new(w, h);
     if let Some(torn) = app.get_window(&win_label(win)) {
@@ -6792,11 +6792,11 @@ fn handle_window_focused(app: &tauri::AppHandle, win: u32) {
         if FOCUS_GEN.load(Ordering::SeqCst) != gen { return; }
         let Some(w) = app2.get_window(&win_label(win)) else { return };
         if !w.is_focused().unwrap_or(false) {
-            eprintln!(">>> TAUX_FOCUS: handler: is_focused()=false after 60ms, retrying");
+            dlog!(">>> TAUX_FOCUS: handler: is_focused()=false after 60ms, retrying");
             // is_focused() can still lag right after an alt-tab restore: retry once before giving up.
             tokio::time::sleep(std::time::Duration::from_millis(200)).await;
-            if FOCUS_GEN.load(Ordering::SeqCst) != gen { eprintln!(">>> TAUX_FOCUS: handler: superseded by a newer focus event"); return; }
-            if !w.is_focused().unwrap_or(false) { eprintln!(">>> TAUX_FOCUS: handler: still not focused, giving up (nothing refocused)"); return; }
+            if FOCUS_GEN.load(Ordering::SeqCst) != gen { dlog!(">>> TAUX_FOCUS: handler: superseded by a newer focus event"); return; }
+            if !w.is_focused().unwrap_or(false) { dlog!(">>> TAUX_FOCUS: handler: still not focused, giving up (nothing refocused)"); return; }
         }
         recover_stuck_dock_preview(&app2, win);
         tokio::time::sleep(std::time::Duration::from_millis(60)).await;
@@ -6815,12 +6815,12 @@ fn handle_window_focused(app: &tauri::AppHandle, win: u32) {
                 refocus_active_tab_soon(&app3, win);
             }
             if was_chrome {
-                eprintln!(">>> TAUX_FOCUS: handler: refocusing the CHROME bar (last key was typed there)");
+                dlog!(">>> TAUX_FOCUS: handler: refocusing the CHROME bar (last key was typed there)");
                 if let Some(wv) = chrome_for(&app3, 0) { let _ = wv.set_focus(); }
             } else {
                 let focused_bubble = app3.try_state::<FocusedBubble>().and_then(|f| *f.0.lock().unwrap());
                 let target = focused_bubble.unwrap_or(active_of(&app3, win));
-                eprintln!(">>> TAUX_FOCUS: handler: refocusing TAB {}", target);
+                dlog!(">>> TAUX_FOCUS: handler: refocusing TAB {}", target);
                 refocus_active_tab_soon(&app3, win);
                 if let Some(wv) = app3.get_webview(&tab_label(target)) { let _ = wv.set_focus(); }
             }
@@ -6947,7 +6947,7 @@ async fn tab_group_follow_torn(app: tauri::AppHandle, ids: Vec<u32>, win: u32, g
 // Moves the rest of a torn-off group into window `win`. `wait` = wait for the window op to finish first; tear_off_tab
 // calls this while it still holds WINDOW_OPS_BUSY itself, so it passes false.
 async fn tab_group_follow_inner(app: tauri::AppHandle, ids: Vec<u32>, win: u32, group: u32, wait: bool) -> Vec<u32> {
-    eprintln!(">>> GROUP TEAR follow ids={:?} win={} group={} windows={:?}", ids, win, group, ids.iter().map(|i| tab_win(&app, *i)).collect::<Vec<_>>());
+    dlog!(">>> GROUP TEAR follow ids={:?} win={} group={} windows={:?}", ids, win, group, ids.iter().map(|i| tab_win(&app, *i)).collect::<Vec<_>>());
     // tear_off_tab may return before the new window is fully registered / the window op has finished.
     for _ in 0..(if wait { 60 } else { 0 }) {
         if app.get_window(&win_label(win)).is_some() && !WINDOW_OPS_BUSY.load(Ordering::SeqCst) { break; }
@@ -6970,7 +6970,7 @@ async fn tab_group_follow_inner(app: tauri::AppHandle, ids: Vec<u32>, win: u32, 
         match try_move_tab_live(&app, *id, win) {
             Ok(()) => moved.push(*id),
             Err(e) => {
-                eprintln!(">>> GROUP TEAR tab {} recreated instead of moved: {}", id, e);
+                dlog!(">>> GROUP TEAR tab {} recreated instead of moved: {}", id, e);
                 switch_current_window(&app, win);
                 let st = app.state::<TabState>();
                 let _ = new_tab(app.clone(), st, Some(url)).await;
@@ -7050,7 +7050,7 @@ async fn reattach_window(app: tauri::AppHandle, from: u32, to: u32) -> bool {
     let scale = dst.scale_factor().unwrap_or(1.0);
     Some((cur.x - p.x as f64) / scale)
 })();
-    eprintln!(">>> DOCK drop_x={:?}", drop_x);
+    dlog!(">>> DOCK drop_x={:?}", drop_x);
     let items: Vec<(u32, String)> = {
         let st = app.state::<TabState>();
         let tabs = st.tabs.lock().unwrap();
@@ -7075,7 +7075,7 @@ async fn reattach_window(app: tauri::AppHandle, from: u32, to: u32) -> bool {
                 if first_dropped.is_none() { first_dropped = Some(*id); }
             }
             Err(e) => {
-                eprintln!(">>> DOCK tab {} recreated instead of moved: {}", id, e);
+                dlog!(">>> DOCK tab {} recreated instead of moved: {}", id, e);
                 let st = app.state::<TabState>();
                 let _ = new_tab(app.clone(), st, Some(url.clone())).await;
                 recreated.push(*id);
@@ -7134,7 +7134,7 @@ async fn reattach_window(app: tauri::AppHandle, from: u32, to: u32) -> bool {
     }
 
     if let (Some(x), Some(new_id)) = (drop_x, first_dropped) {
-        eprintln!(">>> DOCK new_id={} chrome_found={}", new_id, chrome_for(&app, to).is_some());
+        dlog!(">>> DOCK new_id={} chrome_found={}", new_id, chrome_for(&app, to).is_some());
         if let Some(c) = chrome_for(&app, to) {
             let _ = c.eval(&format!(
                 "window.__qbDropTabAtX && window.__qbDropTabAtX({}, {});",
@@ -7313,7 +7313,7 @@ fn ensure_devtools_observer(app: &tauri::AppHandle, wv: &tauri::Webview, id: u32
                 let frame = &v["frameTree"]["frame"];
                 let url = frame["url"].as_str().unwrap_or("");
                 if frame["unreachableUrl"].as_str().is_some() || url.starts_with("chrome-error:") {
-                    eprintln!(">>> TAUX_ERRPAGE: tab {} native error page (url={})", tab, url);
+                    dlog!(">>> TAUX_ERRPAGE: tab {} native error page (url={})", tab, url);
                     let app3 = app2.clone();
                     tauri::async_runtime::spawn(async move {
                         if let Some(w) = app3.get_webview(&tab_label(tab)) { redirect_to_error_page(&app3, &w); }
@@ -8124,13 +8124,13 @@ fn refresh_js_block(app: &tauri::AppHandle, id: u32, is_local_page: bool) {
         r#"{{"id":{mid},"method":"Emulation.setScriptExecutionDisabled","params":{{"value":{block}}}}}"#
     );
     if wv.send_dev_tools_message(msg.as_bytes()).is_err() {
-        eprintln!(">>> TAUX_JS: tab {} could not send the script-block message", id);
+        dlog!(">>> TAUX_JS: tab {} could not send the script-block message", id);
         return;
     }
     let mut set = JS_BLOCKED_TABS.lock().unwrap_or_else(|e| e.into_inner());
     set.retain(|t| *t != id);
     if block { set.push(id); }
-    eprintln!(">>> TAUX_JS: tab {} scripts_blocked={}", id, block);
+    dlog!(">>> TAUX_JS: tab {} scripts_blocked={}", id, block);
 }
 
 fn perform_navigation(app: &tauri::AppHandle, active: u32, url: &str) {
@@ -8269,7 +8269,7 @@ async fn ddg_webview_fetch(app: &tauri::AppHandle, url: String, rid: u64, timeou
                     return false;
                 }
                 let us = u.as_str();
-                eprintln!(">>> DDG helper navigation: {}", us.chars().take(160).collect::<String>());
+                dlog!(">>> DDG helper navigation: {}", us.chars().take(160).collect::<String>());
                 *DDG_LAST_NAV.lock().unwrap_or_else(|e| e.into_inner()) = us.chars().take(160).collect();
                 true
             })
@@ -8429,7 +8429,7 @@ async fn hidden_browser_web_search(app: &tauri::AppHandle, query: &str, page: u3
                         Ok(items) if !items.is_empty() => { got = Some((eng, items)); break; }
                         Ok(_) => errs.push(format!("{}: empty", eng)),
                         Err(e) => {
-                            eprintln!("Search engine {} failed: {}", eng, e);
+                            dlog!("Search engine {} failed: {}", eng, e);
                             if e.contains("challenge") { engine_block(eng); }
                             errs.push(e);
                         }
@@ -8633,7 +8633,7 @@ fn try_recycle_for_history_nav(app: &tauri::AppHandle, state: &State<'_, TabStat
             tab.url = target.clone();
             tab.suppress_push = true;
         }
-        eprintln!(">>> TAUX_RECYCLE: tab {} web process at {}MB - {} via a fresh webview -> {}",
+        dlog!(">>> TAUX_RECYCLE: tab {} web process at {}MB - {} via a fresh webview -> {}",
             id, mb, if back { "going Back" } else { "going Forward" }, target);
 
         let app2 = app.clone();
@@ -8718,12 +8718,12 @@ fn run_file_dialog_with(order: &[&'static str], save: bool, title: &str, default
         }
         match cmd.output() {
             Ok(out) => {
-                eprintln!("[QB_DEBUG] file dialog via {}: status={:?} stderr={:?}", tool, out.status, String::from_utf8_lossy(&out.stderr));
+                dlog!("[QB_DEBUG] file dialog via {}: status={:?} stderr={:?}", tool, out.status, String::from_utf8_lossy(&out.stderr));
                 if !out.status.success() { return Ok((tool, None)); } // cancelled
                 let path = String::from_utf8_lossy(&out.stdout).trim().to_string();
                 return Ok((tool, if path.is_empty() { None } else { Some(path) }));
             }
-            Err(e) => eprintln!("[QB_DEBUG] file dialog: could not run {}: {}", tool, e),
+            Err(e) => dlog!("[QB_DEBUG] file dialog: could not run {}: {}", tool, e),
         }
     }
     Err("could not open a file dialog".to_string())
@@ -8894,10 +8894,10 @@ fn apply_script_block(_app: &tauri::AppHandle, id: u32, wv: &webkit2gtk::WebView
     match wv.settings() {
         Some(settings) => {
             settings.set_enable_javascript(!block);
-            eprintln!(">>> TAUX_JS: tab {} javascript_enabled={}", id, !block);
+            dlog!(">>> TAUX_JS: tab {} javascript_enabled={}", id, !block);
         }
         None => {
-            eprintln!(">>> TAUX_JS: tab {} - could not get WebKitSettings, block not applied", id);
+            dlog!(">>> TAUX_JS: tab {} - could not get WebKitSettings, block not applied", id);
         }
     }
 }
@@ -8942,7 +8942,7 @@ fn open_save_password_window(app_handle: &tauri::AppHandle, origin: &str, userna
         serde_json::to_string(&shown_pw).unwrap_or_else(|_| "\"\"".into()),
     );
     if eval_prompt_js(app_handle, &js) {
-        eprintln!(">>> TAUX_PW: save-password prompt shown in the active tab for {}", origin);
+        dlog!(">>> TAUX_PW: save-password prompt shown in the active tab for {}", origin);
         return;
     }
 
@@ -8993,11 +8993,11 @@ fn open_save_password_window(app_handle: &tauri::AppHandle, origin: &str, userna
         Ok(win) => {
             let _ = win.show();
             let _ = win.set_focus();
-            eprintln!(">>> TAUX_PW: save-password-prompt opened for {}", origin);
+            dlog!(">>> TAUX_PW: save-password-prompt opened for {}", origin);
         }
 
         Err(e) => {
-            eprintln!(">>> TAUX_PW: FAILED to open save-password-prompt: {}", e);
+            dlog!(">>> TAUX_PW: FAILED to open save-password-prompt: {}", e);
         }
     }
 }
@@ -9011,7 +9011,7 @@ fn stage_password_for_save_impl(
     let db_state = app_handle.state::<DbState>();
     let pending = app_handle.state::<PendingPasswordSave>();
 
-    eprintln!(">>> TAUX_PW_DEBUG: stage_password_for_save called for origin={} username={}", origin, username);
+    dlog!(">>> TAUX_PW_DEBUG: stage_password_for_save called for origin={} username={}", origin, username);
 
     let existing_enc: Option<String> = {
         let conn = db_state.conn.lock().unwrap_or_else(|e| e.into_inner());
@@ -9025,7 +9025,7 @@ fn stage_password_for_save_impl(
             .optional()
             .map_err(|e| e.to_string())?;
         if blocked.is_some() {
-            eprintln!(">>> TAUX_PW_DEBUG: stage_password_for_save - origin is blocked, skipping");
+            dlog!(">>> TAUX_PW_DEBUG: stage_password_for_save - origin is blocked, skipping");
             return Ok(());
         }
 
@@ -9040,7 +9040,7 @@ fn stage_password_for_save_impl(
 
     if let Some(enc) = existing_enc {
         if decrypt_password(&enc).map(|p| p == password).unwrap_or(false) {
-            eprintln!(">>> TAUX_PW_DEBUG: stage_password_for_save - identical credential already saved, skipping");
+            dlog!(">>> TAUX_PW_DEBUG: stage_password_for_save - identical credential already saved, skipping");
             return Ok(());
         }
     }
@@ -9222,17 +9222,17 @@ async fn prompt_save_location(default_path: std::path::PathBuf) -> Option<std::p
     let join_result = tokio::task::spawn_blocking(move || run_file_dialog(true, "Save File", Some(&default_path_str), false)).await;
     match join_result {
         Ok(Ok(Some(path_str))) => {
-            eprintln!("[QB_DEBUG] prompt_save_location: returning path={}", path_str);
+            dlog!("[QB_DEBUG] prompt_save_location: returning path={}", path_str);
             Some(std::path::PathBuf::from(path_str))
         }
         Ok(Ok(None)) => None,
-        Ok(Err(e)) => { eprintln!("[QB_DEBUG] prompt_save_location: {}", e); None }
-        Err(e) => { eprintln!("[QB_DEBUG] prompt_save_location: dialog task failed: {}", e); None }
+        Ok(Err(e)) => { dlog!("[QB_DEBUG] prompt_save_location: {}", e); None }
+        Err(e) => { dlog!("[QB_DEBUG] prompt_save_location: dialog task failed: {}", e); None }
     }
 }
 
 async fn start_download(app: tauri::AppHandle, url_string: String, filename: String) {
-    eprintln!("[QB_DEBUG] start_download entered: url={} filename={}", url_string, filename);
+    dlog!("[QB_DEBUG] start_download entered: url={} filename={}", url_string, filename);
     let ask_each_time = {
         let db_state = app.state::<DbState>();
         let conn = db_state.conn.lock().unwrap();
@@ -9242,32 +9242,32 @@ async fn start_download(app: tauri::AppHandle, url_string: String, filename: Str
             |row| row.get::<_, String>(0),
         ).optional().ok().flatten().map(|v| v == "true").unwrap_or(true)
     };
-    eprintln!("[QB_DEBUG] start_download: ask_each_time={}", ask_each_time);
+    dlog!("[QB_DEBUG] start_download: ask_each_time={}", ask_each_time);
 
     let downloads_dir = resolve_downloads_dir().unwrap_or_else(|_| std::path::PathBuf::from("."));
-    eprintln!("[QB_DEBUG] start_download: downloads_dir={:?} exists={}", downloads_dir, downloads_dir.exists());
+    dlog!("[QB_DEBUG] start_download: downloads_dir={:?} exists={}", downloads_dir, downloads_dir.exists());
     if !downloads_dir.exists() {
         let _ = std::fs::create_dir_all(&downloads_dir);
     }
 
     let path = if ask_each_time {
         let suggested = unique_download_path(&downloads_dir, &filename);
-        eprintln!("[QB_DEBUG] start_download: showing save dialog, suggested={:?}", suggested);
+        dlog!("[QB_DEBUG] start_download: showing save dialog, suggested={:?}", suggested);
         match prompt_save_location(suggested).await {
             Some(chosen) => {
-                eprintln!("[QB_DEBUG] start_download: save dialog returned {:?}", chosen);
+                dlog!("[QB_DEBUG] start_download: save dialog returned {:?}", chosen);
                 chosen
             }
             None => {
-                eprintln!("[TAUX] download of {} cancelled at save dialog", url_string);
-                eprintln!("[QB_DEBUG] start_download: save dialog returned None (cancelled or dialog itself failed to show)");
+                dlog!("[TAUX] download of {} cancelled at save dialog", url_string);
+                dlog!("[QB_DEBUG] start_download: save dialog returned None (cancelled or dialog itself failed to show)");
                 return;
             }
         }
     } else {
         unique_download_path(&downloads_dir, &filename)
     };
-    eprintln!("[QB_DEBUG] start_download: final path={:?}", path);
+    dlog!("[QB_DEBUG] start_download: final path={:?}", path);
 
     if let Some(parent) = path.parent() {
         if !parent.exists() {
@@ -9288,7 +9288,7 @@ async fn start_download(app: tauri::AppHandle, url_string: String, filename: Str
             params![name, path.to_string_lossy().to_string(), url_string],
         );
         if let Err(ref e) = insert_result {
-            eprintln!("[QB_DEBUG] start_download: DB insert failed: {}", e);
+            dlog!("[QB_DEBUG] start_download: DB insert failed: {}", e);
         }
 
         insert_result.ok().and_then(|_| {
@@ -9301,7 +9301,7 @@ async fn start_download(app: tauri::AppHandle, url_string: String, filename: Str
     };
 
     if let Some(id) = id_opt {
-        eprintln!("[QB_DEBUG] start_download: DB row created, id={}, calling run_download", id);
+        dlog!("[QB_DEBUG] start_download: DB row created, id={}, calling run_download", id);
         let dl_state = app.state::<DownloadManagerState>();
         dl_state.handles.lock().unwrap().insert(id, DownloadHandle {
             stop: Arc::new(AtomicBool::new(false)),
@@ -9311,19 +9311,19 @@ async fn start_download(app: tauri::AppHandle, url_string: String, filename: Str
         {
             let tab_state = app.state::<TabState>();
             let active = *tab_state.active.lock().unwrap();
-            eprintln!("[QB_DEBUG] start_download: opening downloads sidebar in active tab id={}", active);
+            dlog!("[QB_DEBUG] start_download: opening downloads sidebar in active tab id={}", active);
             if let Some(wv) = app.get_webview(&tab_label(active)) {
                 wv.eval("if (window.__qbSidebar) { window.__TAURI__.core.invoke('log_chrome_js_error', { message: '[QB_DEBUG] __qbSidebar found, opening downloads' }); window.__qbSidebar.open('downloads'); } else { window.__TAURI__.core.invoke('log_chrome_js_error', { message: '[QB_DEBUG] __qbSidebar is undefined at eval time' }); }").ok();
             } else {
-                eprintln!("[QB_DEBUG] start_download: no webview found for tab id={}", active);
+                dlog!("[QB_DEBUG] start_download: no webview found for tab id={}", active);
             }
         }
 
         run_download(app, id, url_string, path, 0).await;
-        eprintln!("[QB_DEBUG] start_download: run_download returned for id={}", id);
+        dlog!("[QB_DEBUG] start_download: run_download returned for id={}", id);
     } else {
-        eprintln!("[TAUX] download of {} failed: could not create DB row", url_string);
-        eprintln!("[QB_DEBUG] start_download: id_opt was None - DB insert failed, check conn.execute error above (currently swallowed by .ok())");
+        dlog!("[TAUX] download of {} failed: could not create DB row", url_string);
+        dlog!("[QB_DEBUG] start_download: id_opt was None - DB insert failed, check conn.execute error above (currently swallowed by .ok())");
     }
 }
 
@@ -9413,7 +9413,7 @@ async fn run_download(app: tauri::AppHandle, id: i64, url: String, path: std::pa
         let resp = match result {
             Ok(r) if r.status().is_success() => r,
             Ok(r) if attempt < CHUNK_RETRIES => {
-                eprintln!("[QB_DEBUG] run_download: non-success status={}, retrying (attempt {}/{}), id={} offset={}", r.status(), attempt + 1, CHUNK_RETRIES, id, offset);
+                dlog!("[QB_DEBUG] run_download: non-success status={}, retrying (attempt {}/{}), id={} offset={}", r.status(), attempt + 1, CHUNK_RETRIES, id, offset);
                 attempt += 1;
                 let backoff_ms = 500 * attempt as u64;
                 let _ = tauri::async_runtime::spawn_blocking(move || {
@@ -9422,7 +9422,7 @@ async fn run_download(app: tauri::AppHandle, id: i64, url: String, path: std::pa
                 continue 'connect;
             }
             Err(ref e) if attempt < CHUNK_RETRIES => {
-                eprintln!("[QB_DEBUG] run_download: request error, retrying (attempt {}/{}), id={} offset={}: {}", attempt + 1, CHUNK_RETRIES, id, offset, e);
+                dlog!("[QB_DEBUG] run_download: request error, retrying (attempt {}/{}), id={} offset={}: {}", attempt + 1, CHUNK_RETRIES, id, offset, e);
                 attempt += 1;
                 let backoff_ms = 500 * attempt as u64;
                 let _ = tauri::async_runtime::spawn_blocking(move || {
@@ -9432,8 +9432,8 @@ async fn run_download(app: tauri::AppHandle, id: i64, url: String, path: std::pa
             }
             other => {
                 match &other {
-                    Ok(r) => eprintln!("[QB_DEBUG] run_download: GIVING UP after {} attempts, id={} offset={}, last status={}", CHUNK_RETRIES, id, offset, r.status()),
-                    Err(e) => eprintln!("[QB_DEBUG] run_download: GIVING UP after {} attempts, id={} offset={}, last error={}", CHUNK_RETRIES, id, offset, e),
+                    Ok(r) => dlog!("[QB_DEBUG] run_download: GIVING UP after {} attempts, id={} offset={}, last status={}", CHUNK_RETRIES, id, offset, r.status()),
+                    Err(e) => dlog!("[QB_DEBUG] run_download: GIVING UP after {} attempts, id={} offset={}, last error={}", CHUNK_RETRIES, id, offset, e),
                 }
                 download_set_status(&app, id, "failed");
                 app.state::<DownloadManagerState>().handles.lock().unwrap().remove(&id);
@@ -9542,7 +9542,7 @@ async fn run_download(app: tauri::AppHandle, id: i64, url: String, path: std::pa
                     }
                 }
                 Some(Err(e)) => {
-                    eprintln!("[QB_DEBUG] run_download: stream error at offset={}, id={}: {}", offset, id, e);
+                    dlog!("[QB_DEBUG] run_download: stream error at offset={}, id={}: {}", offset, id, e);
                     if attempt >= CHUNK_RETRIES {
                         download_set_status(&app, id, "failed");
                         app.state::<DownloadManagerState>().handles.lock().unwrap().remove(&id);
@@ -9648,9 +9648,9 @@ fn load_dotenv() {
     ];
 
     for path in candidates.into_iter().flatten() {
-        eprintln!("[dotenv] checking {:?}", path);
+        dlog!("[dotenv] checking {:?}", path);
         let Ok(contents) = std::fs::read_to_string(&path) else { continue };
-        eprintln!("[dotenv] loaded {:?}", path);
+        dlog!("[dotenv] loaded {:?}", path);
 
         for line in contents.trim_start_matches('\u{feff}').lines() {
             let line = line.trim();
@@ -9731,7 +9731,7 @@ fn handle_tab_menu_action(app: tauri::AppHandle, action: String, id: u32) {
             }
             "duplicate" => { let _ = request_duplicate_tab(app.clone(), id); }
             "rename" => {
-                eprintln!(">>> TAUX_RENAME: menu action for tab {}", id);
+                dlog!(">>> TAUX_RENAME: menu action for tab {}", id);
                 let chrome_ok = !VTABS_ENABLED.load(Ordering::SeqCst) && chrome_wv(&app)
                     .map(|c| c.eval(&format!("if(window.__qbStartTabRename){{window.__qbStartTabRename({});}}", id)).is_ok())
                     .unwrap_or(false);
@@ -9747,7 +9747,7 @@ fn handle_tab_menu_action(app: tauri::AppHandle, action: String, id: u32) {
             "suspend" => { let _ = suspend_tab(app.clone(), app.state::<TabState>(), id).await; }
             "mute" => { let _ = toggle_tab_mute(app.clone(), app.state::<TabState>(), id).await; }
             "minimize" => {
-                eprintln!("[TAUX] tab menu: minimize {} -> asking chrome to animate", id);
+                dlog!("[TAUX] tab menu: minimize {} -> asking chrome to animate", id);
                 let animated = chrome_wv(&app).map(|chrome_wv| {
                     chrome_wv.eval(&format!(
                         "if(window.__qbMinimizeTabAnimated){{window.__qbMinimizeTabAnimated({id});}}else{{window.__TAURI__.core.invoke('minimize_tab',{{id:{id}}});}}",
@@ -9854,24 +9854,24 @@ fn setup_tab_cgroup(app: tauri::AppHandle) {
     if TURBO_MODE.load(Ordering::SeqCst) { return; }
     let Some(limit) = mem_limit_env_mb() else { return };
     let Some(base) = own_cgroup_dir() else {
-        eprintln!(">>> TAUX_MEM: no cgroup v2 information; tab memory limit NOT applied");
+        dlog!(">>> TAUX_MEM: no cgroup v2 information; tab memory limit NOT applied");
         return;
     };
     let main_dir = base.join("main");
     let tabs_dir = base.join("tabs");
     if let Err(e) = fs::create_dir_all(&main_dir).and_then(|_| fs::create_dir_all(&tabs_dir)) {
-        eprintln!(">>> TAUX_MEM: can't create sub-groups in {} ({}); tab memory limit NOT applied", base.display(), e);
+        dlog!(">>> TAUX_MEM: can't create sub-groups in {} ({}); tab memory limit NOT applied", base.display(), e);
         return;
     }
     for pid in fs::read_to_string(base.join("cgroup.procs")).unwrap_or_default().lines() {
         let _ = fs::write(main_dir.join("cgroup.procs"), pid.trim());
     }
     if let Err(e) = fs::write(base.join("cgroup.subtree_control"), "+memory") {
-        eprintln!(">>> TAUX_MEM: can't enable the memory controller ({}); tab memory limit NOT applied", e);
+        dlog!(">>> TAUX_MEM: can't enable the memory controller ({}); tab memory limit NOT applied", e);
         return;
     }
     if let Err(e) = fs::write(tabs_dir.join("memory.max"), (limit * 1024 * 1024).to_string()) {
-        eprintln!(">>> TAUX_MEM: can't set memory.max ({}); tab memory limit NOT applied", e);
+        dlog!(">>> TAUX_MEM: can't set memory.max ({}); tab memory limit NOT applied", e);
         return;
     }
     if let Some(mb) = std::env::var("TAUX_MEM_SWAP_LIMIT_MB").ok().and_then(|v| v.parse::<u64>().ok()) {
@@ -9880,16 +9880,16 @@ fn setup_tab_cgroup(app: tauri::AppHandle) {
         let _ = fs::write(tabs_dir.join("memory.swap.max"), "0");
     }
     if let Err(e) = fs::write(tabs_dir.join("cgroup.subtree_control"), "+memory") {
-        eprintln!(">>> TAUX_MEM: can't enable per-tab memory control ({}); tab limit still applies, but active-tab protection and background reclaim won't work", e);
+        dlog!(">>> TAUX_MEM: can't enable per-tab memory control ({}); tab limit still applies, but active-tab protection and background reclaim won't work", e);
     }
     if let Some(mb) = std::env::var("TAUX_MAIN_HIGH_MB").ok().and_then(|v| v.parse::<u64>().ok()).filter(|&m| m > 0) {
         match fs::write(main_dir.join("memory.high"), (mb * 1024 * 1024).to_string()) {
-            Ok(_) => eprintln!(">>> TAUX_MEM: main app soft-capped at {}MB (memory.high)", mb),
-            Err(e) => eprintln!(">>> TAUX_MEM: can't set memory.high on the main app ({})", e),
+            Ok(_) => dlog!(">>> TAUX_MEM: main app soft-capped at {}MB (memory.high)", mb),
+            Err(e) => dlog!(">>> TAUX_MEM: can't set memory.high on the main app ({})", e),
         }
     }
     let _ = TABS_CGROUP.set(tabs_dir.clone());
-    eprintln!(">>> TAUX_MEM: tabs limited to {}MB ({})", limit, tabs_dir.display());
+    dlog!(">>> TAUX_MEM: tabs limited to {}MB ({})", limit, tabs_dir.display());
     start_tab_reclaimer(app.clone());
     start_idle_reclaimer(app.clone());
 
@@ -9899,14 +9899,14 @@ fn setup_tab_cgroup(app: tauri::AppHandle) {
         let mut handled: std::collections::HashSet<u32> = std::collections::HashSet::new();
         let mut seen_names: std::collections::HashSet<String> = std::collections::HashSet::new();
         let mut last_alive: Vec<u32> = Vec::new();
-        eprintln!(">>> TAUX_MEM: tab mover thread started");
+        dlog!(">>> TAUX_MEM: tab mover thread started");
         let mut waited_ms = 0u64;
         while CHROME_WEBVIEW_PID.get().is_none() && waited_ms < 20_000 {
             std::thread::sleep(std::time::Duration::from_millis(250));
             waited_ms += 250;
         }
         if CHROME_WEBVIEW_PID.get().is_none() {
-            eprintln!(">>> TAUX_MEM: tab bar pid still unknown after 20s; the oldest web process will be treated as the tab bar");
+            dlog!(">>> TAUX_MEM: tab bar pid still unknown after 20s; the oldest web process will be treated as the tab bar");
         }
         loop {
             std::thread::sleep(std::time::Duration::from_millis(1000));
@@ -9917,15 +9917,15 @@ fn setup_tab_cgroup(app: tauri::AppHandle) {
             for (pid, p) in sys.processes() {
                 let pu = pid.as_u32();
                 if tree.contains(&pu) && p.name().contains("WebKit") && seen_names.insert(p.name().to_string()) {
-                    eprintln!(">>> TAUX_MEM: mover sees process '{}' (pid {}) under the app", p.name(), pu);
+                    dlog!(">>> TAUX_MEM: mover sees process '{}' (pid {}) under the app", p.name(), pu);
                 }
                 if !tree.contains(&pu) || skip.contains(&pu) || !is_tab_renderer(pu, p.name()) { continue; }
                 alive.insert(pu);
                 if handled.contains(&pu) { continue; }
                 handled.insert(pu);
                 match move_into_tab_cgroup(pu) {
-                    Ok(()) => eprintln!(">>> TAUX_MEM: web process {} moved into its own group under the limited tabs group", pu),
-                    Err(e) => eprintln!(">>> TAUX_MEM: could not move web process {} ({})", pu, e),
+                    Ok(()) => dlog!(">>> TAUX_MEM: web process {} moved into its own group under the limited tabs group", pu),
+                    Err(e) => dlog!(">>> TAUX_MEM: could not move web process {} ({})", pu, e),
                 }
             }
             for gone in handled.iter().filter(|p| !alive.contains(*p)) {
@@ -9935,7 +9935,7 @@ fn setup_tab_cgroup(app: tauri::AppHandle) {
             let mut now_alive: Vec<u32> = alive.iter().copied().collect();
             now_alive.sort();
             if now_alive != last_alive {
-                eprintln!(">>> TAUX_MEM: tab web processes now {:?} (app tree has {} processes)", now_alive, tree.len());
+                dlog!(">>> TAUX_MEM: tab web processes now {:?} (app tree has {} processes)", now_alive, tree.len());
                 last_alive = now_alive;
             }
         }
@@ -10020,7 +10020,7 @@ fn start_tab_reclaimer(app: tauri::AppHandle) {
             if let Err(e) = &res {
                 if e.kind() == std::io::ErrorKind::NotFound {
                     if !warned_no_reclaim {
-                        eprintln!(">>> TAUX_MEM: memory.reclaim not available (kernel < 5.19 or no per-tab group); background reclaim off");
+                        dlog!(">>> TAUX_MEM: memory.reclaim not available (kernel < 5.19 or no per-tab group); background reclaim off");
                         warned_no_reclaim = true;
                     }
                     std::thread::sleep(std::time::Duration::from_secs(5));
@@ -10030,7 +10030,7 @@ fn start_tab_reclaimer(app: tauri::AppHandle) {
             let after = tabs_memory_current_mb().unwrap_or(cur);
             if after + 8 < cur {
                 stalls = 0;
-                eprintln!(">>> TAUX_MEM: reclaimed {}MB from background tab pid {} (tabs {}MB -> {}MB of {}MB)", cur - after, pid, cur, after, limit);
+                dlog!(">>> TAUX_MEM: reclaimed {}MB from background tab pid {} (tabs {}MB -> {}MB of {}MB)", cur - after, pid, cur, after, limit);
             } else {
                 stalls += 1;
                 if stalls >= 3 {
@@ -10083,7 +10083,7 @@ fn start_idle_reclaimer(app: tauri::AppHandle) {
                     .or_else(|_| std::fs::write(&file, format!("{}M", want)));
                 last_reclaim.insert(pid, now);
                 let after_mb = read_pss_kb(pid).unwrap_or(before_mb) / 1024;
-                eprintln!(">>> TAUX_MEM: idle reclaim pid {} (background {}s): {} MB -> {} MB in RAM", pid, secs, before_mb, after_mb);
+                dlog!(">>> TAUX_MEM: idle reclaim pid {} (background {}s): {} MB -> {} MB in RAM", pid, secs, before_mb, after_mb);
             }
         }
     });
@@ -10100,7 +10100,7 @@ fn mem_burst_touch(hold_ms: u64) {
             BURST_RUNNING.store(false, Ordering::SeqCst);
             return;
         }
-        eprintln!(">>> TAUX_MEM: load headroom on (tabs {}MB -> {}MB)", limit, raised);
+        dlog!(">>> TAUX_MEM: load headroom on (tabs {}MB -> {}MB)", limit, raised);
 
         while now_ms() < BURST_UNTIL_MS.load(Ordering::SeqCst) {
             std::thread::sleep(std::time::Duration::from_millis(1000));
@@ -10112,7 +10112,7 @@ fn mem_burst_touch(hold_ms: u64) {
             }
         }
         tabs_set_max_mb(limit);
-        eprintln!(">>> TAUX_MEM: load headroom off (tabs back to {}MB)", limit);
+        dlog!(">>> TAUX_MEM: load headroom off (tabs back to {}MB)", limit);
         BURST_RUNNING.store(false, Ordering::SeqCst);
         if BURST_UNTIL_MS.load(Ordering::SeqCst) > now_ms() { mem_burst_touch(0); }
     });
@@ -10150,7 +10150,7 @@ fn apply_memory_limit_if_configured(db_path: &std::path::Path) {
             if read_setting("memory_disable_swap").map(|v| v == "true").unwrap_or(false) { Some(0) } else { None }
         });
 
-    eprintln!(
+    dlog!(
         ">>> TAUX_MEM: relaunching with a {}MB limit on tabs only (swap {})",
         limit_mb,
         match swap_limit_mb { Some(0) => "disabled".to_string(), Some(n) => format!("limited to {}MB", n), None => "unlimited".to_string() }
@@ -10185,7 +10185,7 @@ fn apply_memory_limit_if_configured(db_path: &std::path::Path) {
     }
     let err = relaunch.exec();
 
-    eprintln!(
+    dlog!(
         ">>> TAUX_MEM: failed to apply memory limit ({}), starting unlimited instead",
         err
     );
@@ -10227,19 +10227,19 @@ fn apply_gpu_settings_if_configured(db_path: &std::path::Path) {
         .unwrap_or(false);
 
     if vaapi_enabled && hw_accel_enabled {
-        eprintln!(">>> TAUX_GPU: VA-API video decoding enabled, lowering video CPU usage");
+        dlog!(">>> TAUX_GPU: VA-API video decoding enabled, lowering video CPU usage");
         std::env::set_var("WEBKIT_GST_ENABLE_LEGACY_VAAPI", "1");
 
     } else if vaapi_enabled && !hw_accel_enabled {
-        eprintln!(">>> TAUX_GPU: VA-API requested but hardware acceleration is off, skipping");
+        dlog!(">>> TAUX_GPU: VA-API requested but hardware acceleration is off, skipping");
     }
 
     let set_if_unset = |var: &str, val: &str| {
         if std::env::var_os(var).is_none() {
             std::env::set_var(var, val);
-            eprintln!(">>> TAUX_PERF: {}={}", var, val);
+            dlog!(">>> TAUX_PERF: {}={}", var, val);
         } else {
-            eprintln!(">>> TAUX_PERF: {} already set in environment, leaving it", var);
+            dlog!(">>> TAUX_PERF: {} already set in environment, leaving it", var);
         }
     };
     if read_setting("skia_cpu_rendering").map(|v| v == "true").unwrap_or(false) {
@@ -10326,7 +10326,7 @@ fn qb_filter_ready(filter: *mut std::ffi::c_void) {
         let pending = std::mem::take(&mut rt.pending);
         for ucm in &pending { qb_filter_add_to(ucm, filter); }
     });
-    eprintln!(">>> TAUX_BLOCK: content filter ready and attached");
+    dlog!(">>> TAUX_BLOCK: content filter ready and attached");
 }
 
 #[cfg(webkit)]
@@ -10341,7 +10341,7 @@ fn qb_filter_failed(what: &str, err: *mut qb_filter_ffi::GError) {
             s
         }
     };
-    eprintln!(">>> TAUX_BLOCK: {} failed: {}", what, msg);
+    dlog!(">>> TAUX_BLOCK: {} failed: {}", what, msg);
     QB_FILTER.with(|rt| {
         let mut rt = rt.borrow_mut();
         rt.unavailable = true;
@@ -10371,7 +10371,7 @@ unsafe extern "C" fn qb_filter_on_load(
         return;
     }
     if !err.is_null() { qb_filter_ffi::g_error_free(err); }
-    eprintln!(">>> TAUX_BLOCK: no cached filter, compiling easylist.json (first run only)");
+    dlog!(">>> TAUX_BLOCK: no cached filter, compiling easylist.json (first run only)");
     let job = &*(data as *const QbFilterJob);
     let file = qb_filter_ffi::g_file_new_for_path(job.json_path.as_ptr());
     qb_filter_ffi::webkit_user_content_filter_store_save_from_file(
@@ -10419,7 +10419,7 @@ fn qb_attach_blocking_for_tab(app: &tauri::AppHandle, id: u32, ucm: webkit2gtk::
     };
     if !blocking { return; }
     if !cb_attached().lock().unwrap_or_else(|e| e.into_inner()).insert(id) { return; }
-    eprintln!(">>> TAUX_BLOCK: tab {} left a local page for a website, attaching content filter", id);
+    dlog!(">>> TAUX_BLOCK: tab {} left a local page for a website, attaching content filter", id);
     attach_content_blocking(ucm, prefer_combined);
 }
 
@@ -10458,7 +10458,7 @@ fn attach_content_blocking(ucm: webkit2gtk::UserContentManager, prefer_combined:
     let meta = match std::fs::metadata(&json_path) {
         Ok(m) => m,
         Err(_) => {
-            eprintln!(
+            dlog!(
                 ">>> TAUX_BLOCK: no easylist json found, content blocking off. Looked in: data dir {:?}, resources {:?}, exe dir {:?} (resource dir known: {})",
                 dir, res_dir, exe_dir, QB_RESOURCE_DIR.get().is_some()
             );
@@ -10482,7 +10482,7 @@ fn attach_content_blocking(ucm: webkit2gtk::UserContentManager, prefer_combined:
         return;
     };
 
-    eprintln!(">>> TAUX_BLOCK: loading filter {}", identifier);
+    dlog!(">>> TAUX_BLOCK: loading filter {}", identifier);
     unsafe {
         let store = qb_filter_ffi::webkit_user_content_filter_store_new(c_store_dir.as_ptr());
         if store.is_null() { qb_filter_failed("creating filter store", std::ptr::null_mut()); return; }
@@ -10502,12 +10502,12 @@ fn disable_core_dumps() {
     }
     const RLIMIT_CORE: i32 = 4;
     if std::env::var_os("QB_ALLOW_COREDUMP").is_some() {
-        eprintln!(">>> TAUX_CRASH: core dumps allowed (QB_ALLOW_COREDUMP set)");
+        dlog!(">>> TAUX_CRASH: core dumps allowed (QB_ALLOW_COREDUMP set)");
         return;
     }
     let zero = Rlimit { rlim_cur: 0, rlim_max: 0 };
     let rc = unsafe { setrlimit(RLIMIT_CORE, &zero) };
-    eprintln!(">>> TAUX_CRASH: core dumps disabled for browser and helpers (rc={})", rc);
+    dlog!(">>> TAUX_CRASH: core dumps disabled for browser and helpers (rc={})", rc);
 }
 
 fn apply_malloc_tuning(db_path: &std::path::Path) {
@@ -10522,7 +10522,7 @@ fn apply_malloc_tuning(db_path: &std::path::Path) {
             .map(|v| v == "true")
             .unwrap_or(false);
     if disabled {
-        eprintln!(">>> TAUX_MALLOC: tuning disabled, using glibc defaults");
+        dlog!(">>> TAUX_MALLOC: tuning disabled, using glibc defaults");
         return;
     }
     #[cfg(target_os = "linux")]
@@ -10537,7 +10537,7 @@ fn apply_malloc_tuning(db_path: &std::path::Path) {
                 .env("MALLOC_ARENA_MAX", "1")
                 .env("QB_MALLOC_APPLIED", "1")
                 .exec();
-            eprintln!(">>> TAUX_MALLOC: re-exec failed ({}), tuning helpers only", err);
+            dlog!(">>> TAUX_MALLOC: re-exec failed ({}), tuning helpers only", err);
         }
     }
     std::env::set_var("MALLOC_MMAP_THRESHOLD_", "131072");
@@ -10546,7 +10546,7 @@ fn apply_malloc_tuning(db_path: &std::path::Path) {
     if std::env::var_os("TOKIO_WORKER_THREADS").is_none() {
         std::env::set_var("TOKIO_WORKER_THREADS", "2");
     }
-    eprintln!(">>> TAUX_MALLOC: pinned mmap/trim thresholds to 128KB, arena max to 1, tokio workers to 2");
+    dlog!(">>> TAUX_MALLOC: pinned mmap/trim thresholds to 128KB, arena max to 1, tokio workers to 2");
 }
 
 async fn raise_chrome_overlay_now(app: &tauri::AppHandle) {
@@ -10678,7 +10678,7 @@ fn qb_ensure_own_scope() {
         .args(&args)
         .env("QB_SCOPED", "1")
         .exec();
-    eprintln!(">>> TAUX: systemd-run scope unavailable ({}), continuing unscoped", err);
+    dlog!(">>> TAUX: systemd-run scope unavailable ({}), continuing unscoped", err);
 }
 
 fn qb_slim_system() -> sysinfo::System {
@@ -10754,7 +10754,7 @@ fn install_native_shortcuts(app: tauri::AppHandle) {
     use tauri_runtime_cef::{KeyPhase, set_key_hook};
     let installed = set_key_hook(Box::new(move |label: &str, info| {
         if std::env::var_os("TAUX_KEYDEBUG").is_some() {
-            eprintln!(">>> TAUX_KEY: phase={:?} label={} vk=0x{:X} mods={} repeat={} -> {:?}", info.phase, label, info.vk, info.mods, info.is_repeat, native_shortcut_id(info.vk, info.mods));
+            dlog!(">>> TAUX_KEY: phase={:?} label={} vk=0x{:X} mods={} repeat={} -> {:?}", info.phase, label, info.vk, info.mods, info.is_repeat, native_shortcut_id(info.vk, info.mods));
         }
         if label != "chrome" && label != VTABS_LABEL && !label.starts_with("tab-") { return false; }
         if info.phase == KeyPhase::RawKeyDown {
@@ -10774,7 +10774,7 @@ fn install_native_shortcuts(app: tauri::AppHandle) {
         });
         id != "escape"
     }));
-    eprintln!(">>> TAUX_SHORTCUTS: native key hook installed={}", installed);
+    dlog!(">>> TAUX_SHORTCUTS: native key hook installed={}", installed);
 }
 
 #[derive(Clone, Serialize, serde::Deserialize)]
@@ -11525,7 +11525,7 @@ let profile = init_instance_profile(&base);
     load_dotenv();
 
     let db_path = effective_data_dir().join("taux_search.db");
-        eprintln!("DB path: {:?}", db_path);
+        dlog!("DB path: {:?}", db_path);
 
     apply_malloc_tuning(&db_path);
     apply_memory_limit_if_configured(&db_path);
@@ -11717,13 +11717,13 @@ let profile = init_instance_profile(&base);
             .command_line_arg("--renderer-process-limit", Some("1"))
             .command_line_arg("--process-per-site", None::<&str>);
         RENDERER_LIMIT.store(1, Ordering::SeqCst);
-        eprintln!(">>> TAUX_MEM: LITE profile, one shared renderer for all tabs");
+        dlog!(">>> TAUX_MEM: LITE profile, one shared renderer for all tabs");
     } else if turbo && forced_limit.is_none() {
-        eprintln!(">>> TAUX_MEM: renderer limit is Unlimited (turbo profile)");
+        dlog!(">>> TAUX_MEM: renderer limit is Unlimited (turbo profile)");
     } else if let Some(n) = forced_limit {
         cef = cef.command_line_arg("--renderer-process-limit", Some(n.to_string().as_str()));
         RENDERER_LIMIT.store(n, Ordering::SeqCst);
-        eprintln!(">>> TAUX_MEM: renderer limit forced to {} (QB_RENDERER_LIMIT)", n);
+        dlog!(">>> TAUX_MEM: renderer limit forced to {} (QB_RENDERER_LIMIT)", n);
     } else if hybrid {
         let limit_hybrid = (renderer_limit.parse::<u32>().unwrap_or(6) + 2).to_string();
         cef = cef.command_line_arg("--renderer-process-limit", Some(limit_hybrid.as_str()));
@@ -11760,7 +11760,7 @@ let profile = init_instance_profile(&base);
         }
         _ => {}
     }
-    eprintln!(">>> TAUX_MEM: profile={} renderer_limit={} (shared renderers: {})",
+    dlog!(">>> TAUX_MEM: profile={} renderer_limit={} (shared renderers: {})",
         mem_profile, renderer_limit, hybrid || !(hard_freeze_on || tab_priority_on));
     cef = cef.log_severity(tauri_runtime_cef::cef::LogSeverity::WARNING);
             if let Some(dir) = &profile {
@@ -11772,7 +11772,7 @@ let profile = init_instance_profile(&base);
      if std::env::var_os("QB_REMOTE_DEBUG").is_some() {
         cef = cef.command_line_arg("--remote-debugging-port", Some("9222"));
         cef = cef.command_line_arg("--remote-allow-origins", Some("*"));
-        eprintln!(">>> TAUX_DEBUG: remote debugging requested on 9222");
+        dlog!(">>> TAUX_DEBUG: remote debugging requested on 9222");
     }
     let no_bfcache = mem_profile != "turbo";
     let mut disabled: Vec<&str> = Vec::new();
@@ -12080,7 +12080,7 @@ tabs.iter()
                         };
 
                         for id in ids_to_suspend {
-                            eprintln!(">>> TAUX_MEM: suspending idle background local-page tab {}", id);
+                            dlog!(">>> TAUX_MEM: suspending idle background local-page tab {}", id);
                             let state = app_handle_local.state::<TabState>();
                             let _ = suspend_tab(app_handle_local.clone(), state, id).await;
                             bg_since.remove(&id);
@@ -12159,7 +12159,7 @@ tabs.iter()
                                 .map(|(_, pid)| *pid)
                                 .collect()
                         };
-                        eprintln!(
+                        dlog!(
                             ">>> TAUX_PRIORITY: mode={} active_id={} tab_pids={:?} deprioritized_pids={:?}",
                             mode, active_id, tab_pids, deprioritized_pids
                         );
@@ -12213,7 +12213,7 @@ tabs.iter()
                         let wall_gap_secs = now_wall.duration_since(last_wall).map(|d| d.as_secs()).unwrap_or(0);
                         last_wall = now_wall;
                         if wall_gap_secs >= SUSPEND_GAP_SECS {
-                            eprintln!(">>> TAUX_HEALTH_DEBUG wall clock gap {}s >= {}s - treating as resume from suspend, skipping this cycle", wall_gap_secs, SUSPEND_GAP_SECS);
+                            dlog!(">>> TAUX_HEALTH_DEBUG wall clock gap {}s >= {}s - treating as resume from suspend, skipping this cycle", wall_gap_secs, SUSPEND_GAP_SECS);
                             let health = app_handle_health.state::<TabHealthState>();
                             let now = std::time::Instant::now();
                             {
@@ -12245,7 +12245,7 @@ tabs.iter()
                                     use webkit2gtk::WebContextExt;
                                     use webkit2gtk::WebsiteDataManagerExtManual;
                                     if let Some(data_manager) = ctx.website_data_manager() {
-                                        eprintln!(">>> TAUX_CACHE: clearing memory cache (low_memory_cache)");
+                                        dlog!(">>> TAUX_CACHE: clearing memory cache (low_memory_cache)");
                                         data_manager.clear(
                                             webkit2gtk::WebsiteDataTypes::MEMORY_CACHE,
                                             webkit2gtk::glib::TimeSpan::from_seconds(0),
@@ -12269,7 +12269,7 @@ tabs.iter()
                                     use webkit2gtk::WebContextExt;
                                     use webkit2gtk::WebsiteDataManagerExtManual;
                                     if let Some(data_manager) = ctx.website_data_manager() {
-                                        eprintln!(">>> TAUX_CACHE: clearing disk cache (periodic)");
+                                        dlog!(">>> TAUX_CACHE: clearing disk cache (periodic)");
                                         data_manager.clear(
                                             webkit2gtk::WebsiteDataTypes::DISK_CACHE,
                                             webkit2gtk::glib::TimeSpan::from_seconds(0),
@@ -12398,7 +12398,7 @@ let tab_pids: Vec<(u32, u32)> = watched.iter().filter_map(|(id, pid)| pid.map(|p
                                     .unwrap_or(true);
                                 if cooled {
                                     emergency_at.insert(vid, now);
-                                    eprintln!(">>> TAUX_MEMGUARD: tab {} at {}MB (system low={}) - {}",
+                                    dlog!(">>> TAUX_MEMGUARD: tab {} at {}MB (system low={}) - {}",
                                         vid, vmb, avail_low, if vid == active_id || Some(vid) == split_peer { "restarting" } else { "suspending" });
                                     let msg = format!("Tab restarted - it was using {}MB and the computer was running low on memory", vmb);
                                     if vid != active_id && Some(vid) != split_peer {
@@ -12430,7 +12430,7 @@ let tab_pids: Vec<(u32, u32)> = watched.iter().filter_map(|(id, pid)| pid.map(|p
                             let mut warned = health.warned.lock().unwrap();
                             warned.retain(|id| *id != active_id || distressed.contains(id));
                             active_warned_at.retain(|id, _| *id != active_id || distressed.contains(id));
-                            eprintln!(
+                            dlog!(
                                 ">>> TAUX_HEALTH_DEBUG active_id={} hung_ids={:?} cpu_hog_ids={:?} mem_hog_ids={:?} warned_now={:?}",
                                 active_id, hung_ids, cpu_hog_ids, mem_hog_ids, warned
                             );
@@ -12441,7 +12441,7 @@ let tab_pids: Vec<(u32, u32)> = watched.iter().filter_map(|(id, pid)| pid.map(|p
                                     .map(|t| (t.url.chars().take(80).collect::<String>(), t.pid, t.loading))
                                     .unwrap_or_default();
                                 let cpu = pid.and_then(proc_cpu_ticks);
-                                eprintln!(">>> TAUX_HUNG_WHY tab={} url={} heartbeat_age={:?}s pid={:?} loading={} active={} proc_ticks={:?}",
+                                dlog!(">>> TAUX_HUNG_WHY tab={} url={} heartbeat_age={:?}s pid={:?} loading={} active={} proc_ticks={:?}",
                                     hid, url, age, pid, loading, *hid == active_id, cpu);
                             }
                         }
@@ -12516,14 +12516,14 @@ let tab_pids: Vec<(u32, u32)> = watched.iter().filter_map(|(id, pid)| pid.map(|p
                 .decorations(false);
             match tauri::image::Image::from_bytes(include_bytes!("../icons/icon.png")) {
                 Ok(icon) => { window_builder = window_builder.icon(icon)?; }
-                Err(e) => eprintln!("[icon] failed to load icons/icon.png: {} - using default icon", e),
+                Err(e) => dlog!("[icon] failed to load icons/icon.png: {} - using default icon", e),
             }
             let _window = window_builder.build()?;
             if let Ok(sz) = _window.inner_size() {
-                eprintln!(">>> TAUX_DEBUG: inner_size immediately after build() = {}x{}", sz.width, sz.height);
+                dlog!(">>> TAUX_DEBUG: inner_size immediately after build() = {}x{}", sz.width, sz.height);
             }
             if let Ok(m) = _window.is_maximized() {
-                eprintln!(">>> TAUX_DEBUG: is_maximized immediately after build() = {}", m);
+                dlog!(">>> TAUX_DEBUG: is_maximized immediately after build() = {}", m);
             }
 
             let app_handle = app.handle().clone();
@@ -12532,19 +12532,19 @@ tauri::async_runtime::spawn(async move {
     if let Some(win) = app_handle.get_window("main") {
 
         let mut last = win.inner_size().unwrap_or_default();
-        eprintln!(">>> TAUX_DEBUG: poll loop start, initial size = {}x{}", last.width, last.height);
+        dlog!(">>> TAUX_DEBUG: poll loop start, initial size = {}x{}", last.width, last.height);
         for i in 0..40 {
             tokio::time::sleep(tokio::time::Duration::from_millis(50)).await;
             let cur = win.inner_size().unwrap_or_default();
             let is_max = win.is_maximized().unwrap_or(false);
-            eprintln!(">>> TAUX_DEBUG: poll[{}] size = {}x{} is_maximized = {}", i, cur.width, cur.height, is_max);
+            dlog!(">>> TAUX_DEBUG: poll[{}] size = {}x{} is_maximized = {}", i, cur.width, cur.height, is_max);
             if cur == last && cur.width > 0 && cur.height > 0 {
-                eprintln!(">>> TAUX_DEBUG: poll loop stabilized at {}x{} after {} iterations", cur.width, cur.height, i);
+                dlog!(">>> TAUX_DEBUG: poll loop stabilized at {}x{} after {} iterations", cur.width, cur.height, i);
                 if is_max {
                     if let Ok(pos) = win.inner_position() {
                         let known = app_handle.state::<KnownMaximizedBounds>();
                         *known.0.lock().unwrap() = Some((pos.x, pos.y, cur.width as i32, cur.height as i32));
-                        eprintln!(">>> TAUX_DEBUG: captured known-good maximized bounds = ({}, {}, {}, {})", pos.x, pos.y, cur.width, cur.height);
+                        dlog!(">>> TAUX_DEBUG: captured known-good maximized bounds = ({}, {}, {}, {})", pos.x, pos.y, cur.width, cur.height);
                     }
                 }
                 break;
@@ -12777,7 +12777,7 @@ tauri::async_runtime::spawn(async move {
 });
 }
             if let tauri::WindowEvent::Focused(f) = event {
-                eprintln!(">>> TAUX_FOCUS: window Focused({})", f);
+                dlog!(">>> TAUX_FOCUS: window Focused({})", f);
             }
             if let tauri::WindowEvent::Focused(true) = event {
                 handle_window_focused(&app2, 0);
@@ -13018,7 +13018,7 @@ Ok(())
                 hard_unfreeze_all(app_handle, "app exit (final)");
             }
             if let tauri::RunEvent::ExitRequested { .. } = event {
-                eprintln!(">>> TAUX_EXIT: ExitRequested fired");
+                dlog!(">>> TAUX_EXIT: ExitRequested fired");
                 hard_unfreeze_all(app_handle, "app exiting");
                 save_current_session(app_handle);
 
@@ -13031,7 +13031,7 @@ Ok(())
                         |row| row.get::<_, String>(0),
                     ).optional().ok().flatten().map(|v| v == "true").unwrap_or(false)
                 };
-                eprintln!(">>> TAUX_EXIT: clear_enabled = {}", clear_enabled);
+                dlog!(">>> TAUX_EXIT: clear_enabled = {}", clear_enabled);
 
                 if clear_enabled {
                     #[cfg(webkit)]
@@ -13040,7 +13040,7 @@ Ok(())
                         let ctx_opt = cached.inner().0.lock().unwrap().as_ref().map(|w| w.0.clone());
 
                         if let Some(ctx) = ctx_opt {
-                            eprintln!(">>> TAUX_EXIT: using cached WebContext");
+                            dlog!(">>> TAUX_EXIT: using cached WebContext");
                             use webkit2gtk::WebContextExt;
                             use webkit2gtk::WebsiteDataManagerExtManual;
 
@@ -13048,18 +13048,18 @@ Ok(())
                             let done_clone = done.clone();
 
                             if let Some(data_manager) = ctx.website_data_manager() {
-                                eprintln!(">>> TAUX_EXIT: calling data_manager.clear");
+                                dlog!(">>> TAUX_EXIT: calling data_manager.clear");
                                 data_manager.clear(
                                     webkit2gtk::WebsiteDataTypes::ALL,
                                     webkit2gtk::glib::TimeSpan::from_seconds(0),
                                     None::<&webkit2gtk::gio::Cancellable>,
                                     move |_| {
-                                        eprintln!(">>> TAUX_EXIT: clear callback fired");
+                                        dlog!(">>> TAUX_EXIT: clear callback fired");
                                         done_clone.store(true, Ordering::SeqCst);
                                     },
                                 );
                             } else {
-                                eprintln!(">>> TAUX_EXIT: no website_data_manager found on cached context");
+                                dlog!(">>> TAUX_EXIT: no website_data_manager found on cached context");
                                 done.store(true, Ordering::SeqCst);
                             }
 
@@ -13070,9 +13070,9 @@ Ok(())
                                 while gtk::glib::MainContext::default().iteration(false) {}
                                 std::thread::sleep(std::time::Duration::from_millis(10));
                             }
-                            eprintln!(">>> TAUX_EXIT: done = {}, elapsed = {:?}", done.load(Ordering::SeqCst), start.elapsed());
+                            dlog!(">>> TAUX_EXIT: done = {}, elapsed = {:?}", done.load(Ordering::SeqCst), start.elapsed());
                         } else {
-                            eprintln!(">>> TAUX_EXIT: no cached WebContext available");
+                            dlog!(">>> TAUX_EXIT: no cached WebContext available");
                         }
                     }
                 }

@@ -4212,40 +4212,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "taux"
-version = "0.1.0"
-dependencies = [
- "adblock",
- "aes-gcm",
- "axum",
- "base64 0.22.1",
- "dirs 5.0.1",
- "futures-util",
- "hyper 1.10.1",
- "image",
- "keyring",
- "libc",
- "log",
- "rand 0.8.6",
- "reqwest 0.11.27",
- "rusqlite",
- "scraper",
- "serde",
- "serde_json",
- "sysinfo",
- "tauri",
- "tauri-build",
- "tauri-plugin-dialog",
- "tauri-plugin-global-shortcut",
- "tauri-plugin-log",
- "tauri-runtime",
- "tauri-runtime-cef",
- "tokio",
- "url",
- "urlencoding",
-]
-
-[[package]]
 name = "quick-error"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5921,6 +5887,40 @@ dependencies = [
  "dunce",
  "embed-resource",
  "toml",
+]
+
+[[package]]
+name = "taux"
+version = "0.1.0"
+dependencies = [
+ "adblock",
+ "aes-gcm",
+ "axum",
+ "base64 0.22.1",
+ "dirs 5.0.1",
+ "futures-util",
+ "hyper 1.10.1",
+ "image",
+ "keyring",
+ "libc",
+ "log",
+ "rand 0.8.6",
+ "reqwest 0.11.27",
+ "rusqlite",
+ "scraper",
+ "serde",
+ "serde_json",
+ "sysinfo",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-dialog",
+ "tauri-plugin-global-shortcut",
+ "tauri-plugin-log",
+ "tauri-runtime",
+ "tauri-runtime-cef",
+ "tokio",
+ "url",
+ "urlencoding",
 ]
 
 [[package]]

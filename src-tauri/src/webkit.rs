@@ -105,7 +105,7 @@ fn force_gtk_bounds(webview: &tauri::Webview, x: i32, y: i32, w: i32, h: i32) {
         } else {
             let Some(parent) = widget.parent() else { return; };
             let Ok(gtk_box) = parent.downcast::<gtk::Box>() else {
-                eprintln!(">>> TAUX_DEBUG: expected GtkBox, found something else - aborting Fixed setup");
+                dlog!(">>> TAUX_DEBUG: expected GtkBox, found something else - aborting Fixed setup");
                 return;
             };
             let new_fixed = gtk::Fixed::new();
@@ -149,7 +149,7 @@ fn embed_gtk_widget_in_fixed(app: &tauri::AppHandle, widget: &gtk::Widget, x: i3
         guard.as_ref().map(|f| f.0.clone())
     };
     let Some(fixed) = fixed else {
-        eprintln!(">>> TAUX_DEVTOOLS: no shared Fixed container yet - can't dock inspector");
+        dlog!(">>> TAUX_DEVTOOLS: no shared Fixed container yet - can't dock inspector");
         return;
     };
 
@@ -157,7 +157,7 @@ fn embed_gtk_widget_in_fixed(app: &tauri::AppHandle, widget: &gtk::Widget, x: i3
         .parent()
         .map(|p| p == fixed.clone().upcast::<gtk::Widget>())
         .unwrap_or(false);
-    eprintln!(">>> TAUX_DEVTOOLS: embed x={} y={} w={} h={} already_in_fixed={}", x, y, w, h, already_in_fixed);
+    dlog!(">>> TAUX_DEVTOOLS: embed x={} y={} w={} h={} already_in_fixed={}", x, y, w, h, already_in_fixed);
 
     if !already_in_fixed {
         if let Some(old_parent) = widget.parent() {
@@ -175,9 +175,9 @@ fn embed_gtk_widget_in_fixed(app: &tauri::AppHandle, widget: &gtk::Widget, x: i3
 
     if let Some(gdk_win) = widget.window() {
         gdk_win.raise();
-        eprintln!(">>> TAUX_DEVTOOLS: raised inspector gdk window");
+        dlog!(">>> TAUX_DEVTOOLS: raised inspector gdk window");
     } else {
-        eprintln!(">>> TAUX_DEVTOOLS: inspector widget has NO gdk window to raise");
+        dlog!(">>> TAUX_DEVTOOLS: inspector widget has NO gdk window to raise");
     }
 }
 
@@ -227,7 +227,7 @@ fn overlay_inspector_over_tab(app: &tauri::AppHandle, inspector: &webkit2gtk::We
 
     match inspector.web_view() {
         Some(insp_view) => {
-            eprintln!(">>> TAUX_DEVTOOLS: got inspector web_view for {}, height={}", label, devtools_h);
+            dlog!(">>> TAUX_DEVTOOLS: got inspector web_view for {}, height={}", label, devtools_h);
             let insp_widget = insp_view.upcast::<gtk::Widget>();
             let y = chrome_h() + (usable_h - devtools_h);
             embed_gtk_widget_in_fixed(app, &insp_widget, 0, y as i32, w as i32, devtools_h as i32);
@@ -237,7 +237,7 @@ fn overlay_inspector_over_tab(app: &tauri::AppHandle, inspector: &webkit2gtk::We
             }
         }
         None => {
-            eprintln!(">>> TAUX_DEVTOOLS: inspector.web_view() returned None for {}", label);
+            dlog!(">>> TAUX_DEVTOOLS: inspector.web_view() returned None for {}", label);
         }
     }
 
@@ -257,7 +257,7 @@ fn hook_inspector_layering(app: &tauri::AppHandle, inspector: &webkit2gtk::WebIn
     let attach_app = app.clone();
     let attach_label = label.to_string();
     inspector.connect_attach(move |insp| {
-        eprintln!(">>> TAUX_DEVTOOLS: attach fired, {}", attach_label);
+        dlog!(">>> TAUX_DEVTOOLS: attach fired, {}", attach_label);
         overlay_inspector_over_tab(&attach_app, insp, &attach_label);
         true
     });
@@ -265,7 +265,7 @@ fn hook_inspector_layering(app: &tauri::AppHandle, inspector: &webkit2gtk::WebIn
     let bring_front_app = app.clone();
     let bring_front_label = label.to_string();
     inspector.connect_bring_to_front(move |insp| {
-        eprintln!(">>> TAUX_DEVTOOLS: bring-to-front fired, {}", bring_front_label);
+        dlog!(">>> TAUX_DEVTOOLS: bring-to-front fired, {}", bring_front_label);
         overlay_inspector_over_tab(&bring_front_app, insp, &bring_front_label);
         true
     });
@@ -273,7 +273,7 @@ fn hook_inspector_layering(app: &tauri::AppHandle, inspector: &webkit2gtk::WebIn
     let open_app = app.clone();
     let open_label = label.to_string();
     inspector.connect_open_window(move |insp| {
-        eprintln!(">>> TAUX_DEVTOOLS: open-window fired, {}", open_label);
+        dlog!(">>> TAUX_DEVTOOLS: open-window fired, {}", open_label);
         overlay_inspector_over_tab(&open_app, insp, &open_label);
         true
     });
@@ -287,7 +287,7 @@ fn hook_inspector_layering(app: &tauri::AppHandle, inspector: &webkit2gtk::WebIn
     let closed_app = app.clone();
     let closed_label = label.to_string();
     inspector.connect_closed(move |_insp| {
-        eprintln!(">>> TAUX_DEVTOOLS: closed fired, {}", closed_label);
+        dlog!(">>> TAUX_DEVTOOLS: closed fired, {}", closed_label);
         if let Some(cid) = closed_label.strip_prefix("tab-").and_then(|x| x.parse::<u32>().ok()) {
             let owned = closed_app.try_state::<DevtoolsOwner>()
                 .map(|o| o.0.lock().unwrap().map(|(id, _)| id == cid).unwrap_or(false))
@@ -566,7 +566,7 @@ fn raise_gtk_widget(webview: &tauri::Webview) {
             use gtk::prelude::*;
             if let Some(gdk_win) = widget.window() {
                 gdk_win.raise();
-                eprintln!(">>> TAUX_DEVTOOLS: re-raised inspector above chrome/tab");
+                dlog!(">>> TAUX_DEVTOOLS: re-raised inspector above chrome/tab");
             }
         }
     }
@@ -760,10 +760,10 @@ fn apply_script_block(_app: &tauri::AppHandle, id: u32, wv: &webkit2gtk::WebView
     match wv.settings() {
         Some(settings) => {
             settings.set_enable_javascript(!block);
-            eprintln!(">>> TAUX_JS: tab {} javascript_enabled={}", id, !block);
+            dlog!(">>> TAUX_JS: tab {} javascript_enabled={}", id, !block);
         }
         None => {
-            eprintln!(">>> TAUX_JS: tab {} - could not get WebKitSettings, block not applied", id);
+            dlog!(">>> TAUX_JS: tab {} - could not get WebKitSettings, block not applied", id);
         }
     }
 }
@@ -822,7 +822,7 @@ fn qb_filter_ready(filter: *mut std::ffi::c_void) {
         let pending = std::mem::take(&mut rt.pending);
         for ucm in &pending { qb_filter_add_to(ucm, filter); }
     });
-    eprintln!(">>> TAUX_BLOCK: content filter ready and attached");
+    dlog!(">>> TAUX_BLOCK: content filter ready and attached");
 }
 
 fn qb_filter_failed(what: &str, err: *mut qb_filter_ffi::GError) {
@@ -836,7 +836,7 @@ fn qb_filter_failed(what: &str, err: *mut qb_filter_ffi::GError) {
             s
         }
     };
-    eprintln!(">>> TAUX_BLOCK: {} failed: {}", what, msg);
+    dlog!(">>> TAUX_BLOCK: {} failed: {}", what, msg);
     QB_FILTER.with(|rt| {
         let mut rt = rt.borrow_mut();
         rt.unavailable = true;
@@ -864,7 +864,7 @@ unsafe extern "C" fn qb_filter_on_load(
         return;
     }
     if !err.is_null() { qb_filter_ffi::g_error_free(err); }
-    eprintln!(">>> TAUX_BLOCK: no cached filter, compiling easylist.json (first run only)");
+    dlog!(">>> TAUX_BLOCK: no cached filter, compiling easylist.json (first run only)");
     let job = &*(data as *const QbFilterJob);
     let file = qb_filter_ffi::g_file_new_for_path(job.json_path.as_ptr());
     qb_filter_ffi::webkit_user_content_filter_store_save_from_file(
@@ -893,7 +893,7 @@ fn qb_attach_blocking_for_tab(app: &tauri::AppHandle, id: u32, ucm: webkit2gtk::
     };
     if !blocking { return; }
     if !cb_attached().lock().unwrap_or_else(|e| e.into_inner()).insert(id) { return; }
-    eprintln!(">>> TAUX_BLOCK: tab {} left a local page for a website, attaching content filter", id);
+    dlog!(">>> TAUX_BLOCK: tab {} left a local page for a website, attaching content filter", id);
     attach_content_blocking(ucm, prefer_combined);
 }
 
@@ -929,7 +929,7 @@ fn attach_content_blocking(ucm: webkit2gtk::UserContentManager, prefer_combined:
     let meta = match std::fs::metadata(&json_path) {
         Ok(m) => m,
         Err(_) => {
-            eprintln!(
+            dlog!(
                 ">>> TAUX_BLOCK: no easylist json found, content blocking off. Looked in: data dir {:?}, resources {:?}, exe dir {:?} (resource dir known: {})",
                 dir, res_dir, exe_dir, QB_RESOURCE_DIR.get().is_some()
             );
@@ -953,7 +953,7 @@ fn attach_content_blocking(ucm: webkit2gtk::UserContentManager, prefer_combined:
         return;
     };
 
-    eprintln!(">>> TAUX_BLOCK: loading filter {}", identifier);
+    dlog!(">>> TAUX_BLOCK: loading filter {}", identifier);
     unsafe {
         let store = qb_filter_ffi::webkit_user_content_filter_store_new(c_store_dir.as_ptr());
         if store.is_null() { qb_filter_failed("creating filter store", std::ptr::null_mut()); return; }
@@ -1000,7 +1000,7 @@ fn qb_ensure_own_scope() {
         .args(&args)
         .env("QB_SCOPED", "1")
         .exec();
-    eprintln!(">>> TAUX: systemd-run scope unavailable ({}), continuing unscoped", err);
+    dlog!(">>> TAUX: systemd-run scope unavailable ({}), continuing unscoped", err);
 }
 
 // ---- moved from commands.rs ----
@@ -1199,7 +1199,7 @@ fn set_javascript_disabled(app: tauri::AppHandle, db_state: tauri::State<'_, DbS
             let _ = wv.with_webview(move |webview| {
                 let wk_webview = webview.inner();
                 apply_script_block(&app_for_block, id, &wk_webview, effective_disabled);
-                eprintln!(">>> TAUX_JS: tab {} site_scripts_blocked={} (live toggle)", id, effective_disabled);
+                dlog!(">>> TAUX_JS: tab {} site_scripts_blocked={} (live toggle)", id, effective_disabled);
             });
         }
     }

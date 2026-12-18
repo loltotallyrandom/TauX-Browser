@@ -140,7 +140,7 @@ pub fn should_block(url: &str, source: &str, rtype: &str) -> bool {
         BLOCKED.fetch_add(1, Ordering::Relaxed);
         page_blocked_bump(source, url);
         if DEBUG.load(Ordering::Relaxed) {
-            eprintln!(">>> TAUX_SHIELD: blocked {} [{}] on {}", url, rtype, source);
+            dlog!(">>> TAUX_SHIELD: blocked {} [{}] on {}", url, rtype, source);
         }
         true
     } else {
@@ -236,13 +236,13 @@ pub async fn refresh(client: &reqwest::Client, dir: &Path, force: bool) -> Resul
                 let tmp = dir.join("lists").join(format!("{}.tmp", name));
                 if std::fs::write(&tmp, text).is_ok() && std::fs::rename(&tmp, &p).is_ok() { ok += 1; }
             }
-            Err(e) => eprintln!(">>> TAUX_SHIELD: could not download {}: {}", name, e),
+            Err(e) => dlog!(">>> TAUX_SHIELD: could not download {}: {}", name, e),
         }
     }
     if ok == 0 { return Err("no list could be downloaded".into()); }
     let d: PathBuf = dir.to_path_buf();
     let lines = tokio::task::spawn_blocking(move || build_from_lists(&d)).await.map_err(|e| e.to_string())??;
-    eprintln!(">>> TAUX_SHIELD: engine rebuilt from {} lists ({} lines)", ok, lines);
+    dlog!(">>> TAUX_SHIELD: engine rebuilt from {} lists ({} lines)", ok, lines);
     Ok(true)
 }
 
@@ -252,17 +252,17 @@ pub async fn run_updater(client: reqwest::Client, dir: PathBuf) {
     let d = dir.clone();
     let cached = tokio::task::spawn_blocking(move || load_cached(&d)).await.unwrap_or(false);
     if cached {
-        eprintln!(">>> TAUX_SHIELD: engine loaded from cache");
+        dlog!(">>> TAUX_SHIELD: engine loaded from cache");
     } else {
         let d = dir.clone();
         // Lists already on disk but no engine yet (first run after an update): build from them without waiting for the network.
         let built = tokio::task::spawn_blocking(move || build_from_lists(&d)).await.unwrap_or(Err("join".into()));
-        if let Ok(n) = built { eprintln!(">>> TAUX_SHIELD: engine built from saved lists ({} lines)", n); }
+        if let Ok(n) = built { dlog!(">>> TAUX_SHIELD: engine built from saved lists ({} lines)", n); }
     }
     loop {
         let wait = match refresh(&client, &dir, false).await {
             Ok(_) => Duration::from_secs(6 * 3600),
-            Err(e) => { eprintln!(">>> TAUX_SHIELD: list refresh failed: {}", e); Duration::from_secs(600) }
+            Err(e) => { dlog!(">>> TAUX_SHIELD: list refresh failed: {}", e); Duration::from_secs(600) }
         };
         tokio::time::sleep(wait).await;
     }
