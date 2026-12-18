@@ -17,7 +17,7 @@
       "http://*",
       "https://*",
       "file://*",
-      "quark-archive://*"
+      "taux-archive://*"
     ]
   },
   "permissions": [

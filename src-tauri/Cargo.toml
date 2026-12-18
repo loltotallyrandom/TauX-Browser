@@ -1,5 +1,5 @@
 [package]
-name = "quark"
+name = "taux"
 version = "0.1.0"
 description = "A Tauri App"
 authors = ["you"]
@@ -9,7 +9,7 @@ edition = "2021"
 rust-version = "1.95"
 
 [lib]
-name = "quark"
+name = "taux"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]

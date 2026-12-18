@@ -4212,7 +4212,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "quark"
+name = "taux"
 version = "0.1.0"
 dependencies = [
  "adblock",

@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "QuarkBrowser",
+  "productName": "TauX",
   "version": "0.1.0",
-  "identifier": "com.quark.browser",
+  "identifier": "com.taux.browser",
   "build": {
     "frontendDist": "../ui"
   },

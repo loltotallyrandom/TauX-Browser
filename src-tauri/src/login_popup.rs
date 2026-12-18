@@ -207,7 +207,7 @@ fn open_in_new_tab(app_handle: &tauri::AppHandle, uri: String) {
     tauri::async_runtime::spawn(async move {
         let state = app_handle.state::<crate::TabState>();
         if let Err(e) = crate::new_tab(app_handle.clone(), state, Some(uri)).await {
-            eprintln!(">>> QUARK_POPUP: open_in_new_tab failed: {}", e);
+            eprintln!(">>> TAUX_POPUP: open_in_new_tab failed: {}", e);
         }
     });
 }
@@ -279,7 +279,7 @@ fn flush_pending_candidate(
         return;
     };
     eprintln!(
-        ">>> QUARK_POPUP_PW: saving candidate on {} origin={} username={}",
+        ">>> TAUX_POPUP_PW: saving candidate on {} origin={} username={}",
         reason, msg.origin, msg.username
     );
     if let Err(e) = crate::stage_password_for_save_impl(
@@ -288,7 +288,7 @@ fn flush_pending_candidate(
         msg.username,
         msg.password,
     ) {
-        eprintln!(">>> QUARK_POPUP_PW: stage_password_for_save_impl failed: {}", e);
+        eprintln!(">>> TAUX_POPUP_PW: stage_password_for_save_impl failed: {}", e);
     }
 }
 
@@ -303,7 +303,7 @@ pub fn install(opener: &WebView, app_handle: tauri::AppHandle) {
         let user_gesture = action.is_user_gesture();
 
         eprintln!(
-            ">>> QUARK_POPUP: create requested uri={:?} user_gesture={}",
+            ">>> TAUX_POPUP: create requested uri={:?} user_gesture={}",
             uri, user_gesture
         );
 
@@ -312,11 +312,11 @@ pub fn install(opener: &WebView, app_handle: tauri::AppHandle) {
             || uri.starts_with("http://")
             || uri.starts_with("https://");
         if !web_scheme {
-            eprintln!(">>> QUARK_POPUP: blocked (non-web scheme): {}", uri);
+            eprintln!(">>> TAUX_POPUP: blocked (non-web scheme): {}", uri);
             return None;
         }
         if REQUIRE_USER_GESTURE && !user_gesture {
-            eprintln!(">>> QUARK_POPUP: blocked (no user gesture): {}", uri);
+            eprintln!(">>> TAUX_POPUP: blocked (no user gesture): {}", uri);
             return None;
         }
 
@@ -330,7 +330,7 @@ pub fn install(opener: &WebView, app_handle: tauri::AppHandle) {
         let is_blank = uri.is_empty() || uri == "about:blank";
         let open_as_tab = !is_blank && (is_link_click || !looks_like_auth_popup(&uri));
         eprintln!(
-            ">>> QUARK_POPUP: link_click={} blank={} -> {}",
+            ">>> TAUX_POPUP: link_click={} blank={} -> {}",
             is_link_click,
             is_blank,
             if open_as_tab { "TAB" } else { "POPUP" }
@@ -349,13 +349,13 @@ pub fn install(opener: &WebView, app_handle: tauri::AppHandle) {
         content_manager.register_script_message_handler("qbPwBridge");
         content_manager.connect_script_message_received(Some("qbPwBridge"), move |_ucm, js_result| {
             let Some(payload) = js_result.js_value().map(|v| v.to_string()) else {
-                eprintln!(">>> QUARK_POPUP_PW: could not read bridge payload");
+                eprintln!(">>> TAUX_POPUP_PW: could not read bridge payload");
                 return;
             };
             let msg: BridgeMsg = match serde_json::from_str(&payload) {
                 Ok(m) => m,
                 Err(e) => {
-                    eprintln!(">>> QUARK_POPUP_PW: bad JSON payload ({}): {}", e, payload);
+                    eprintln!(">>> TAUX_POPUP_PW: bad JSON payload ({}): {}", e, payload);
                     return;
                 }
             };
@@ -384,15 +384,15 @@ pub fn install(opener: &WebView, app_handle: tauri::AppHandle) {
             let app_handle_for_request = app_handle.clone();
             content_manager.register_script_message_handler("qbPwRequest");
             content_manager.connect_script_message_received(Some("qbPwRequest"), move |_ucm, js_result| {
-                eprintln!(">>> QUARK_POPUP_PW_DEBUG: qbPwRequest message received");
+                eprintln!(">>> TAUX_POPUP_PW_DEBUG: qbPwRequest message received");
                 let Some(origin) = js_result.js_value().map(|v| v.to_string()) else {
-                    eprintln!(">>> QUARK_POPUP_PW: could not read qbPwRequest payload");
+                    eprintln!(">>> TAUX_POPUP_PW: could not read qbPwRequest payload");
                     return;
                 };
-                eprintln!(">>> QUARK_POPUP_PW_DEBUG: qbPwRequest origin={}", origin);
+                eprintln!(">>> TAUX_POPUP_PW_DEBUG: qbPwRequest origin={}", origin);
                 let creds = crate::get_passwords_for_origin_impl(&app_handle_for_request, &origin)
                     .unwrap_or_default();
-                eprintln!(">>> QUARK_POPUP_PW_DEBUG: found {} saved credential(s) for origin", creds.len());
+                eprintln!(">>> TAUX_POPUP_PW_DEBUG: found {} saved credential(s) for origin", creds.len());
                 let json = serde_json::to_string(&creds).unwrap_or_else(|_| "[]".to_string());
                 let escaped = serde_json::to_string(&json).unwrap_or_else(|_| "\"[]\"".to_string());
                 popup_for_request.evaluate_javascript(
@@ -402,9 +402,9 @@ pub fn install(opener: &WebView, app_handle: tauri::AppHandle) {
                     None::<&webkit2gtk::gio::Cancellable>,
                     |result| {
                         if let Err(e) = result {
-                            eprintln!(">>> QUARK_POPUP_PW_DEBUG: evaluate_javascript callback failed: {}", e);
+                            eprintln!(">>> TAUX_POPUP_PW_DEBUG: evaluate_javascript callback failed: {}", e);
                         } else {
-                            eprintln!(">>> QUARK_POPUP_PW_DEBUG: evaluate_javascript callback succeeded");
+                            eprintln!(">>> TAUX_POPUP_PW_DEBUG: evaluate_javascript callback succeeded");
                         }
                     },
                 );

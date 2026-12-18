@@ -2,5 +2,5 @@
 
 #[tauri_runtime_cef::cef_entry_point]
 fn main() {
-    quark::run()
+    taux::run()
 }

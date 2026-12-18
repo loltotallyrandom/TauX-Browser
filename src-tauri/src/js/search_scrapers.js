@@ -29,7 +29,7 @@
   var host = u.hostname;
   function send(obj) {
     obj.rid = rid;
-    location.href = 'quarkscrape://r?d=' + encodeURIComponent(JSON.stringify(obj));
+    location.href = 'tauxscrape://r?d=' + encodeURIComponent(JSON.stringify(obj));
   }
   function txt(n) { return ((n && n.textContent) || '').trim(); }
   function unwrap(h) {

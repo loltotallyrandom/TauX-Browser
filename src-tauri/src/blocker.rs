@@ -1,4 +1,4 @@
-//! Quark shield: network + cosmetic content blocking, one engine in the browser process.
+//! TauX shield: network + cosmetic content blocking, one engine in the browser process.
 //!
 //! Uses the `adblock` crate (adblock-rust, the engine Brave ships). Measured on EasyList + EasyPrivacy +
 //! uBlock filters (~150k lines): ~12-16 MB of RAM in total (not per tab), ~5 us per request check.
@@ -131,7 +131,7 @@ pub fn should_block(url: &str, source: &str, rtype: &str) -> bool {
         let on_yt = http_host(source).map_or(false, |s| s.ends_with("youtube.com"));
         if on_yt || host.ends_with("youtube.com") || host.ends_with("googlevideo.com") { return false; }
     }
-    // Quark's own UI pages (tauri.localhost, archived pages ...) are never filtered.
+    // TauX's own UI pages (tauri.localhost, archived pages ...) are never filtered.
     if let Some(sh) = http_host(source) { if is_local_host(sh) { return false; } }
     let Some(engine) = current() else { return false };
     let Ok(req) = Request::new(url, source, rtype, "GET") else { return false };
@@ -140,7 +140,7 @@ pub fn should_block(url: &str, source: &str, rtype: &str) -> bool {
         BLOCKED.fetch_add(1, Ordering::Relaxed);
         page_blocked_bump(source, url);
         if DEBUG.load(Ordering::Relaxed) {
-            eprintln!(">>> QUARK_SHIELD: blocked {} [{}] on {}", url, rtype, source);
+            eprintln!(">>> TAUX_SHIELD: blocked {} [{}] on {}", url, rtype, source);
         }
         true
     } else {
@@ -236,13 +236,13 @@ pub async fn refresh(client: &reqwest::Client, dir: &Path, force: bool) -> Resul
                 let tmp = dir.join("lists").join(format!("{}.tmp", name));
                 if std::fs::write(&tmp, text).is_ok() && std::fs::rename(&tmp, &p).is_ok() { ok += 1; }
             }
-            Err(e) => eprintln!(">>> QUARK_SHIELD: could not download {}: {}", name, e),
+            Err(e) => eprintln!(">>> TAUX_SHIELD: could not download {}: {}", name, e),
         }
     }
     if ok == 0 { return Err("no list could be downloaded".into()); }
     let d: PathBuf = dir.to_path_buf();
     let lines = tokio::task::spawn_blocking(move || build_from_lists(&d)).await.map_err(|e| e.to_string())??;
-    eprintln!(">>> QUARK_SHIELD: engine rebuilt from {} lists ({} lines)", ok, lines);
+    eprintln!(">>> TAUX_SHIELD: engine rebuilt from {} lists ({} lines)", ok, lines);
     Ok(true)
 }
 
@@ -252,17 +252,17 @@ pub async fn run_updater(client: reqwest::Client, dir: PathBuf) {
     let d = dir.clone();
     let cached = tokio::task::spawn_blocking(move || load_cached(&d)).await.unwrap_or(false);
     if cached {
-        eprintln!(">>> QUARK_SHIELD: engine loaded from cache");
+        eprintln!(">>> TAUX_SHIELD: engine loaded from cache");
     } else {
         let d = dir.clone();
         // Lists already on disk but no engine yet (first run after an update): build from them without waiting for the network.
         let built = tokio::task::spawn_blocking(move || build_from_lists(&d)).await.unwrap_or(Err("join".into()));
-        if let Ok(n) = built { eprintln!(">>> QUARK_SHIELD: engine built from saved lists ({} lines)", n); }
+        if let Ok(n) = built { eprintln!(">>> TAUX_SHIELD: engine built from saved lists ({} lines)", n); }
     }
     loop {
         let wait = match refresh(&client, &dir, false).await {
             Ok(_) => Duration::from_secs(6 * 3600),
-            Err(e) => { eprintln!(">>> QUARK_SHIELD: list refresh failed: {}", e); Duration::from_secs(600) }
+            Err(e) => { eprintln!(">>> TAUX_SHIELD: list refresh failed: {}", e); Duration::from_secs(600) }
         };
         tokio::time::sleep(wait).await;
     }

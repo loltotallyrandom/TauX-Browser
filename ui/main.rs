@@ -13,7 +13,7 @@ struct PageResult {
 #[tauri::command]
 async fn fetch_page(url: String) -> Result<PageResult, String> {
     let client = reqwest::Client::builder()
-        .user_agent("QuarkBrowser/0.1")
+        .user_agent("TauX/0.1")
         .redirect(reqwest::redirect::Policy::limited(5))
         .build()
         .map_err(|e| e.to_string())?;

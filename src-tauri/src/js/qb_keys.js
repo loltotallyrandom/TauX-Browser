@@ -1,4 +1,4 @@
-// Keyboard shortcuts for Quark under the CEF runtime (debug build: logs to the terminal).
+// Keyboard shortcuts for TauX under the CEF runtime (debug build: logs to the terminal).
 // Lines starting with "[keys]" show up in the terminal as "[CHROME_JS ERROR] [keys] ...".
 (function () {
 

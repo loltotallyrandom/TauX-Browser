@@ -5,8 +5,8 @@
     if (/(^|\.)localhost$|^127\.0\.0\.1$|^\[::1\]$/.test(location.hostname)) return;
     Object.defineProperty(window, '__qbFarbleInstalled', { value: true });
 
-    var QB_GL_VENDOR = 'Quark';
-    var QB_GL_RENDERER = 'Quark';
+    var QB_GL_VENDOR = 'TauX';
+    var QB_GL_RENDERER = 'TauX';
     var QB_MAX_NOISE_PIXELS = 2000000;
     var QB_MAX_AUDIO_SAMPLES = 441000;
 

@@ -23,7 +23,7 @@ static INSTANCE_LOCK: OnceLock<std::fs::File> = OnceLock::new();
 fn init_instance_profile(base: &std::path::Path) -> Option<PathBuf> {
     PROFILE_DIR
         .get_or_init(|| {
-            if let Ok(name) = std::env::var("QUARK_PROFILE") {
+            if let Ok(name) = std::env::var("TAUX_PROFILE") {
                 let name: String = name
                     .chars()
                     .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
@@ -64,7 +64,7 @@ trait PlatformWebviewCompat {
 impl<R: tauri::Runtime> PlatformWebviewCompat for tauri::webview::PlatformWebview<R> {
     fn inner(&self) -> webkit2gtk::WebView {
         self.downcast_ref::<tauri_runtime_wry::Webview>()
-            .expect("Quark requires the wry runtime")
+            .expect("TauX requires the wry runtime")
             .inner()
     }
 }
@@ -159,9 +159,9 @@ fn schedule_malloc_trim() {
         let before_mb = read_pss_kb(std::process::id()).unwrap_or(0) / 1024;
         let released = unsafe { libc::malloc_trim(0) };
         let after_mb = read_pss_kb(std::process::id()).unwrap_or(0) / 1024;
-        eprintln!(">>> QUARK_MALLOC: trim: browser process {} MB -> {} MB (Quark's own Rust allocations: {} MB live)",
+        eprintln!(">>> TAUX_MALLOC: trim: browser process {} MB -> {} MB (TauX's own Rust allocations: {} MB live)",
             before_mb, after_mb, RUST_LIVE_BYTES.load(std::sync::atomic::Ordering::Relaxed) / 1048576);
-        eprintln!(">>> QUARK_MALLOC: malloc_trim(0) -> {}", released);
+        eprintln!(">>> TAUX_MALLOC: malloc_trim(0) -> {}", released);
     });
 }
 
@@ -196,11 +196,11 @@ fn raise_nice_rlimit() {
             let new_lim = libc::rlimit { rlim_cur: lim.rlim_max, rlim_max: lim.rlim_max };
             let result = libc::setrlimit(libc::RLIMIT_NICE, &new_lim);
             eprintln!(
-                ">>> QUARK_PRIORITY RLIMIT_NICE before soft={} hard={} -> setrlimit result={}",
+                ">>> TAUX_PRIORITY RLIMIT_NICE before soft={} hard={} -> setrlimit result={}",
                 lim.rlim_cur, lim.rlim_max, result
             );
         } else {
-            eprintln!(">>> QUARK_PRIORITY getrlimit(RLIMIT_NICE) failed");
+            eprintln!(">>> TAUX_PRIORITY getrlimit(RLIMIT_NICE) failed");
         }
     }
 }
@@ -392,10 +392,10 @@ fn apply_network_blocking(app: &tauri::AppHandle, id: u32, skip: bool) {
         "params": { "urls": patterns }
     }).to_string();
     if wv.send_dev_tools_message(enable.as_bytes()).is_err() || wv.send_dev_tools_message(set.as_bytes()).is_err() {
-        eprintln!(">>> QUARK_NETBLOCK: tab {} could not send the block list", id);
+        eprintln!(">>> TAUX_NETBLOCK: tab {} could not send the block list", id);
         return;
     }
-    eprintln!(">>> QUARK_NETBLOCK: tab {} network blocking {} ({} patterns)", id, if on { "on" } else { "off" }, patterns.len());
+    eprintln!(">>> TAUX_NETBLOCK: tab {} network blocking {} ({} patterns)", id, if on { "on" } else { "off" }, patterns.len());
 }
 
 #[cfg(webkit)]
@@ -688,7 +688,7 @@ fn eval_prompt_js(app: &tauri::AppHandle, call: &str) -> bool {
         font_js, QB_PROMPT_UI_JS, call
     );
     let ok = app.run_on_main_thread(move || {
-        eprintln!(">>> QUARK_PW: evaluating prompt JS on main thread");
+        eprintln!(">>> TAUX_PW: evaluating prompt JS on main thread");
         let _ = wv.eval(&js);
     }).is_ok();
     ok
@@ -1520,7 +1520,7 @@ fn create_child_webview(window: &tauri::Window, id: u32, url: &str, visible: boo
         .on_page_load(move |wv, payload| {
 
             if payload.event() != tauri::webview::PageLoadEvent::Finished {
-                eprintln!(">>> QUARK_PROGRESS: Started fired for tab={}", id);
+                eprintln!(">>> TAUX_PROGRESS: Started fired for tab={}", id);
                 note_nav_started(id);
                 blocker::reset_page(payload.url().as_str());
                 mem_burst_touch(40_000);
@@ -1555,12 +1555,12 @@ fn create_child_webview(window: &tauri::Window, id: u32, url: &str, visible: boo
                         id
                     )).ok();
                 } else {
-                    eprintln!(">>> QUARK_PROGRESS: no 'chrome' webview found (Started)");
+                    eprintln!(">>> TAUX_PROGRESS: no 'chrome' webview found (Started)");
                 }
                 return;
             }
 
-            eprintln!(">>> QUARK_PROGRESS: Finished fired for tab={} url={}", id, payload.url().as_str().chars().take(120).collect::<String>());
+            eprintln!(">>> TAUX_PROGRESS: Finished fired for tab={} url={}", id, payload.url().as_str().chars().take(120).collect::<String>());
             // Chromium's own "This site can't be reached" page: ask the frame tree, then swap in our error screen.
             if !qb_url_is_local(payload.url().as_str()) {
                 let app_err = wv.app_handle().clone();
@@ -1618,7 +1618,7 @@ push_bubble_overlay_soon(wv.app_handle());
                     id
                 )).ok();
             } else {
-                eprintln!(">>> QUARK_PROGRESS: no 'chrome' webview found (Finished)");
+                eprintln!(">>> TAUX_PROGRESS: no 'chrome' webview found (Finished)");
             }
 
             let wv_clone = wv.clone();
@@ -1648,7 +1648,7 @@ push_bubble_overlay_soon(wv.app_handle());
                     setTimeout(() => {
                         try {
                             const url = location.href;
-                            if (!url || url.includes('home.html') || url.includes('error.html') || url.startsWith('data:') || url.startsWith('file://') || url.startsWith('quark-archive://') || url.startsWith('http://quark-archive.localhost/') || url === 'about:blank') return;
+                            if (!url || url.includes('home.html') || url.includes('error.html') || url.startsWith('data:') || url.startsWith('file://') || url.startsWith('taux-archive://') || url.startsWith('http://taux-archive.localhost/') || url === 'about:blank') return;
                             const title = document.title || location.hostname;
                             const content = document.body ? document.body.innerText.slice(0, 50000) : '';
                             window.__TAURI__.core.invoke('index_page', { title, url, content }).catch(() => {});
@@ -1657,7 +1657,7 @@ push_bubble_overlay_soon(wv.app_handle());
 
                     setTimeout(() => {
                       const href = window.location.href;
-                      if (href.startsWith('file://') || href.startsWith('quark-archive://') || href.startsWith('http://quark-archive.localhost/')) return;
+                      if (href.startsWith('file://') || href.startsWith('taux-archive://') || href.startsWith('http://taux-archive.localhost/')) return;
                      if (href.includes('search.html') || href.includes('ai.html')) return;
                       if (href === "about:blank" || !document.body || document.body.innerHTML.trim() === "" || document.title === "Site Cant Be Reached") {
                          window.__TAURI__.core.invoke('trigger_error_screen', {});
@@ -1733,7 +1733,7 @@ push_bubble_overlay_soon(wv.app_handle());
                 tauri::async_runtime::spawn(async move {
                     let state = app.state::<TabState>();
                     if let Err(e) = new_tab(app.clone(), state, Some(uri)).await {
-                        eprintln!(">>> QUARK_POPUP: open tab failed: {}", e);
+                        eprintln!(">>> TAUX_POPUP: open tab failed: {}", e);
                     }
                 });
             }
@@ -1800,7 +1800,7 @@ push_bubble_overlay_soon(wv.app_handle());
                 .filter(|(_, proc_)| proc_.parent().map(|p| p.as_u32() == main_pid).unwrap_or(false))
                 .map(|(pid, proc_)| (pid.as_u32(), proc_.name().to_string(), is_process_leader(pid.as_u32())))
                 .collect();
-            qb_pid_dbg!(">>> QUARK_PID_DEBUG tab={} main_pid={} pids_before={:?} assigned_pids={:?} chrome_pid={:?} all_children_after(pid,name,is_leader)={:?}",
+            qb_pid_dbg!(">>> TAUX_PID_DEBUG tab={} main_pid={} pids_before={:?} assigned_pids={:?} chrome_pid={:?} all_children_after(pid,name,is_leader)={:?}",
                 id, main_pid, pids_before, assigned_pids, chrome_pid, all_children_after
             );
 
@@ -1810,7 +1810,7 @@ push_bubble_overlay_soon(wv.app_handle());
             }
             let child_pid = discover_leaf_child_pid(&s_after, main_pid, &pids_before, &excluded_pids);
 
-            qb_pid_dbg!(">>> QUARK_PID_DEBUG tab={} chosen_child_pid={:?}", id, child_pid);
+            qb_pid_dbg!(">>> TAUX_PID_DEBUG tab={} chosen_child_pid={:?}", id, child_pid);
 
             {
                 let mut tabs = state.tabs.lock().unwrap_or_else(|e| e.into_inner());
@@ -1945,7 +1945,7 @@ push_bubble_overlay_soon(wv.app_handle());
                         (webkit2gtk::CacheModel::WebBrowser, "WebBrowser")
                     };
                     ctx.set_cache_model(cache_model);
-                    eprintln!(">>> QUARK_CACHE: tab {} cache_model={}", id, cache_label);
+                    eprintln!(">>> TAUX_CACHE: tab {} cache_model={}", id, cache_label);
 
                     let cached = cache_app_handle.state::<CachedWebContext>();
                     *cached.inner().0.lock().unwrap() = Some(MainThreadOnly(ctx));
@@ -1970,7 +1970,7 @@ push_bubble_overlay_soon(wv.app_handle());
                         (webkit2gtk::HardwareAccelerationPolicy::Never, "Never")
                     };
                     wk_settings.set_hardware_acceleration_policy(policy);
-                    eprintln!(">>> QUARK_GPU: tab {} hardware_acceleration_policy={}", id, policy_label);
+                    eprintln!(">>> TAUX_GPU: tab {} hardware_acceleration_policy={}", id, policy_label);
 
                     {
                         let smooth: Option<bool> = {
@@ -1986,7 +1986,7 @@ push_bubble_overlay_soon(wv.app_handle());
                         };
                         if let Some(on) = smooth {
                             wk_settings.set_enable_smooth_scrolling(on);
-                            eprintln!(">>> QUARK_PERF: tab {} smooth_scrolling={}", id, on);
+                            eprintln!(">>> TAUX_PERF: tab {} smooth_scrolling={}", id, on);
                         }
                     }
 
@@ -2003,7 +2003,7 @@ push_bubble_overlay_soon(wv.app_handle());
                             .unwrap_or(true)
                         };
                         wk_settings.set_media_playback_requires_user_gesture(block_autoplay);
-                        eprintln!(">>> QUARK_PERF: tab {} block_autoplay={}", id, block_autoplay);
+                        eprintln!(">>> TAUX_PERF: tab {} block_autoplay={}", id, block_autoplay);
                     }
 
                     {
@@ -2052,7 +2052,7 @@ push_bubble_overlay_soon(wv.app_handle());
                             .unwrap_or(false)
                         };
                         wk_settings.set_enable_page_cache(!low_mem_pc);
-                        eprintln!(">>> QUARK_CACHE: tab {} page_cache={}", id, if low_mem_pc { "off" } else { "on" });
+                        eprintln!(">>> TAUX_CACHE: tab {} page_cache={}", id, if low_mem_pc { "off" } else { "on" });
                     }
 
                     let js_disabled: bool = {
@@ -2075,7 +2075,7 @@ push_bubble_overlay_soon(wv.app_handle());
                     let effective_js_disabled = js_disabled && !is_local_page;
                     apply_script_block(&cache_app_handle, id, &wv, effective_js_disabled);
                 } else {
-                    eprintln!(">>> QUARK_GPU: tab {} - could not get WebKitSettings, hardware acceleration policy not applied", id);
+                    eprintln!(">>> TAUX_GPU: tab {} - could not get WebKitSettings, hardware acceleration policy not applied", id);
                 }
 
                 wv.connect_permission_request(move |_wv, request| {
@@ -2097,7 +2097,7 @@ push_bubble_overlay_soon(wv.app_handle());
                         "other"
                     };
 
-                    eprintln!(">>> QUARK_PERM: request fired, origin={}, type={}", origin, perm_type);
+                    eprintln!(">>> TAUX_PERM: request fired, origin={}, type={}", origin, perm_type);
 
                     let db_state = app_handle.state::<DbState>();
                     let decision = {
@@ -2109,11 +2109,11 @@ push_bubble_overlay_soon(wv.app_handle());
                         ).optional().ok().flatten()
                     };
 
-                    eprintln!(">>> QUARK_PERM: stored decision = {:?}", decision);
+                    eprintln!(">>> TAUX_PERM: stored decision = {:?}", decision);
 
                     match decision.as_deref() {
-                        Some("allow") => { eprintln!(">>> QUARK_PERM: allowing"); request.allow(); true }
-                        Some("deny") => { eprintln!(">>> QUARK_PERM: denying"); request.deny(); true }
+                        Some("allow") => { eprintln!(">>> TAUX_PERM: allowing"); request.allow(); true }
+                        Some("deny") => { eprintln!(">>> TAUX_PERM: denying"); request.deny(); true }
                         _ => {
 
                             let pending = app_handle.state::<PendingPermissionRequest>();
@@ -2182,14 +2182,14 @@ push_bubble_overlay_soon(wv.app_handle());
                 let progress_tab_id = id;
                 wv.connect_notify_local(Some("estimated-load-progress"), move |webview, _pspec| {
                     let progress: f64 = webview.property("estimated-load-progress");
-                    eprintln!(">>> QUARK_PROGRESS: estimated-load-progress tab={} progress={}", progress_tab_id, progress);
+                    eprintln!(">>> TAUX_PROGRESS: estimated-load-progress tab={} progress={}", progress_tab_id, progress);
                     if let Some(chrome_wv) = chrome_wv(&progress_app_handle) {
                         chrome_wv.eval(&format!(
                             "window.__qbSetLoadProgress && window.__qbSetLoadProgress({}, {});",
                             progress_tab_id, progress
                         )).ok();
                     } else {
-                        eprintln!(">>> QUARK_PROGRESS: no 'chrome' webview found (estimated-load-progress)");
+                        eprintln!(">>> TAUX_PROGRESS: no 'chrome' webview found (estimated-load-progress)");
                     }
                 });
 
@@ -2197,7 +2197,7 @@ push_bubble_overlay_soon(wv.app_handle());
                 let audio_tab_id = id;
                 wv.connect_notify_local(Some("is-playing-audio"), move |webview, _pspec| {
                     let playing: bool = webview.property("is-playing-audio");
-                    eprintln!(">>> QUARK_AUDIO: is-playing-audio notify fired, playing={}", playing);
+                    eprintln!(">>> TAUX_AUDIO: is-playing-audio notify fired, playing={}", playing);
 
                     let debounce_state = audio_app_handle.state::<AudioDebounceState>();
                     if let Some(source_id) = debounce_state.0.lock().unwrap().remove(&audio_tab_id) {
@@ -2305,7 +2305,7 @@ fn force_gtk_bounds(webview: &tauri::Webview, x: i32, y: i32, w: i32, h: i32) {
         } else {
             let Some(parent) = widget.parent() else { return; };
             let Ok(gtk_box) = parent.downcast::<gtk::Box>() else {
-                eprintln!(">>> QUARK_DEBUG: expected GtkBox, found something else - aborting Fixed setup");
+                eprintln!(">>> TAUX_DEBUG: expected GtkBox, found something else - aborting Fixed setup");
                 return;
             };
             let new_fixed = gtk::Fixed::new();
@@ -2353,7 +2353,7 @@ fn embed_gtk_widget_in_fixed(app: &tauri::AppHandle, widget: &gtk::Widget, x: i3
         guard.as_ref().map(|f| f.0.clone())
     };
     let Some(fixed) = fixed else {
-        eprintln!(">>> QUARK_DEVTOOLS: no shared Fixed container yet - can't dock inspector");
+        eprintln!(">>> TAUX_DEVTOOLS: no shared Fixed container yet - can't dock inspector");
         return;
     };
 
@@ -2361,7 +2361,7 @@ fn embed_gtk_widget_in_fixed(app: &tauri::AppHandle, widget: &gtk::Widget, x: i3
         .parent()
         .map(|p| p == fixed.clone().upcast::<gtk::Widget>())
         .unwrap_or(false);
-    eprintln!(">>> QUARK_DEVTOOLS: embed x={} y={} w={} h={} already_in_fixed={}", x, y, w, h, already_in_fixed);
+    eprintln!(">>> TAUX_DEVTOOLS: embed x={} y={} w={} h={} already_in_fixed={}", x, y, w, h, already_in_fixed);
 
     if !already_in_fixed {
         if let Some(old_parent) = widget.parent() {
@@ -2379,9 +2379,9 @@ fn embed_gtk_widget_in_fixed(app: &tauri::AppHandle, widget: &gtk::Widget, x: i3
 
     if let Some(gdk_win) = widget.window() {
         gdk_win.raise();
-        eprintln!(">>> QUARK_DEVTOOLS: raised inspector gdk window");
+        eprintln!(">>> TAUX_DEVTOOLS: raised inspector gdk window");
     } else {
-        eprintln!(">>> QUARK_DEVTOOLS: inspector widget has NO gdk window to raise");
+        eprintln!(">>> TAUX_DEVTOOLS: inspector widget has NO gdk window to raise");
     }
 }
 
@@ -2432,7 +2432,7 @@ fn overlay_inspector_over_tab(app: &tauri::AppHandle, inspector: &webkit2gtk::We
 
     match inspector.web_view() {
         Some(insp_view) => {
-            eprintln!(">>> QUARK_DEVTOOLS: got inspector web_view for {}, height={}", label, devtools_h);
+            eprintln!(">>> TAUX_DEVTOOLS: got inspector web_view for {}, height={}", label, devtools_h);
             let insp_widget = insp_view.upcast::<gtk::Widget>();
             let y = chrome_h() + (usable_h - devtools_h);
             embed_gtk_widget_in_fixed(app, &insp_widget, 0, y as i32, w as i32, devtools_h as i32);
@@ -2442,7 +2442,7 @@ fn overlay_inspector_over_tab(app: &tauri::AppHandle, inspector: &webkit2gtk::We
             }
         }
         None => {
-            eprintln!(">>> QUARK_DEVTOOLS: inspector.web_view() returned None for {}", label);
+            eprintln!(">>> TAUX_DEVTOOLS: inspector.web_view() returned None for {}", label);
         }
     }
 
@@ -2464,7 +2464,7 @@ fn hook_inspector_layering(app: &tauri::AppHandle, inspector: &webkit2gtk::WebIn
     let attach_app = app.clone();
     let attach_label = label.to_string();
     inspector.connect_attach(move |insp| {
-        eprintln!(">>> QUARK_DEVTOOLS: attach fired, {}", attach_label);
+        eprintln!(">>> TAUX_DEVTOOLS: attach fired, {}", attach_label);
         overlay_inspector_over_tab(&attach_app, insp, &attach_label);
         true
     });
@@ -2472,7 +2472,7 @@ fn hook_inspector_layering(app: &tauri::AppHandle, inspector: &webkit2gtk::WebIn
     let bring_front_app = app.clone();
     let bring_front_label = label.to_string();
     inspector.connect_bring_to_front(move |insp| {
-        eprintln!(">>> QUARK_DEVTOOLS: bring-to-front fired, {}", bring_front_label);
+        eprintln!(">>> TAUX_DEVTOOLS: bring-to-front fired, {}", bring_front_label);
         overlay_inspector_over_tab(&bring_front_app, insp, &bring_front_label);
         true
     });
@@ -2480,7 +2480,7 @@ fn hook_inspector_layering(app: &tauri::AppHandle, inspector: &webkit2gtk::WebIn
     let open_app = app.clone();
     let open_label = label.to_string();
     inspector.connect_open_window(move |insp| {
-        eprintln!(">>> QUARK_DEVTOOLS: open-window fired, {}", open_label);
+        eprintln!(">>> TAUX_DEVTOOLS: open-window fired, {}", open_label);
         overlay_inspector_over_tab(&open_app, insp, &open_label);
         true
     });
@@ -2494,7 +2494,7 @@ fn hook_inspector_layering(app: &tauri::AppHandle, inspector: &webkit2gtk::WebIn
     let closed_app = app.clone();
     let closed_label = label.to_string();
     inspector.connect_closed(move |_insp| {
-        eprintln!(">>> QUARK_DEVTOOLS: closed fired, {}", closed_label);
+        eprintln!(">>> TAUX_DEVTOOLS: closed fired, {}", closed_label);
         if let Some(cid) = closed_label.strip_prefix("tab-").and_then(|x| x.parse::<u32>().ok()) {
             let owned = closed_app.try_state::<DevtoolsOwner>()
                 .map(|o| o.0.lock().unwrap().map(|(id, _)| id == cid).unwrap_or(false))
@@ -2657,7 +2657,7 @@ fn create_chrome_webview(window: &tauri::Window) -> Result<(), String> {
     #[cfg(not(webkit))]
     let builder = {
         let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
-        let dir = home.join(".cache").join("com.quark.browser").join("chrome-bar-profile");
+        let dir = home.join(".cache").join("com.taux.browser").join("chrome-bar-profile");
         let _ = std::fs::create_dir_all(&dir);
         builder.data_directory(dir)
     };
@@ -3530,7 +3530,7 @@ fn cookie_track_event(tab: u32, method: &str, params: &[u8]) {
             if name.is_empty() { continue; }
             if !st.sources.iter().any(|(n, u)| n == name && *u == url) {
                 if st.sources.len() >= 400 { st.sources.remove(0); }
-                eprintln!(">>> QUARK_COOKIESRC: tab {} cookie '{}' set by {}", tab, name, url);
+                eprintln!(">>> TAUX_COOKIESRC: tab {} cookie '{}' set by {}", tab, name, url);
                 st.sources.push((name.to_string(), url.clone()));
             }
         }
@@ -3554,14 +3554,14 @@ async fn qb_cdp_call_tab(app: &tauri::AppHandle, tab: u32, method: &str, params:
     COOKIE_WAITERS.lock().unwrap_or_else(|e| e.into_inner()).push((mid, tx));
     let msg = serde_json::json!({ "id": mid, "method": method, "params": params }).to_string();
     if wv.send_dev_tools_message(msg.as_bytes()).is_err() {
-        eprintln!(">>> QUARK_COOKIES: {} send failed", method);
+        eprintln!(">>> TAUX_COOKIES: {} send failed", method);
         COOKIE_WAITERS.lock().unwrap_or_else(|e| e.into_inner()).retain(|e| e.0 != mid);
         return None;
     }
     match tokio::time::timeout(std::time::Duration::from_secs(3), rx).await {
         Ok(Ok(Some(bytes))) => Some(serde_json::from_slice(&bytes).unwrap_or(serde_json::Value::Null)),
         other => {
-            eprintln!(">>> QUARK_COOKIES: {} got no usable reply: {}", method, if other.is_err() { "timeout" } else { "error result" });
+            eprintln!(">>> TAUX_COOKIES: {} got no usable reply: {}", method, if other.is_err() { "timeout" } else { "error result" });
             COOKIE_WAITERS.lock().unwrap_or_else(|e| e.into_inner()).retain(|e| e.0 != mid);
             None
         }
@@ -3625,7 +3625,7 @@ async fn site_menu_cookies(app: tauri::AppHandle) -> SiteCookieReport {
     if tracking { qb_ensure_net_tracking(&app).await; }
     let page_site = qb_registrable(&qb_url_host(&site_menu_current_url(&app)));
     let got = qb_site_cookies(&app).await;
-    eprintln!(">>> QUARK_COOKIES: url={} cookies={} tracking={}", site_menu_current_url(&app), got.as_ref().map(|v| v.0.len().to_string()).unwrap_or_else(|| "none (call failed)".into()), tracking);
+    eprintln!(">>> TAUX_COOKIES: url={} cookies={} tracking={}", site_menu_current_url(&app), got.as_ref().map(|v| v.0.len().to_string()).unwrap_or_else(|| "none (call failed)".into()), tracking);
     let (list, resources) = got.unwrap_or_default();
     let tab = qb_active_tab(&app);
     let sources: Vec<(String, String)> = COOKIE_SRC.lock().unwrap_or_else(|e| e.into_inner())
@@ -4418,7 +4418,7 @@ fn discover_leaf_child_pid(
         .map(|(pid, proc_)| (pid.as_u32(), proc_.start_time()))
         .collect();
     candidates.sort_by_key(|(_, start)| *start);
-    qb_pid_dbg!(">>> QUARK_PID_DEBUG new_leader_candidates(pid,start_time)={:?}", candidates);
+    qb_pid_dbg!(">>> TAUX_PID_DEBUG new_leader_candidates(pid,start_time)={:?}", candidates);
 
     candidates.into_iter().max_by_key(|(_, start)| *start).map(|(pid, _)| pid)
 }
@@ -4595,7 +4595,7 @@ async fn cef_assign_tab_pids(app: &tauri::AppHandle, active_id: u32) {
             static LAST: std::sync::OnceLock<Mutex<HashMap<u32, String>>> = std::sync::OnceLock::new();
             let mut last = LAST.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner());
             if last.get(&id) != Some(reason) {
-                eprintln!(">>> QUARK_PID_RECHECK tab={} could not be matched to a renderer: {} (renderers seen: {:?})",
+                eprintln!(">>> TAUX_PID_RECHECK tab={} could not be matched to a renderer: {} (renderers seen: {:?})",
                     id, reason, web_process_cpu_snapshot().keys().collect::<Vec<_>>());
                 last.insert(id, reason.clone());
             }
@@ -4606,7 +4606,7 @@ async fn cef_assign_tab_pids(app: &tauri::AppHandle, active_id: u32) {
             let joins_frozen = !is_hard_frozen(id)
                 && hard_frozen_map().lock().map(|m| m.values().any(|(p, _)| *p == pid)).unwrap_or(false);
             if joins_frozen {
-                eprintln!(">>> QUARK_PID_RECHECK tab={} lives in frozen renderer {}; thawing it", id, pid);
+                eprintln!(">>> TAUX_PID_RECHECK tab={} lives in frozen renderer {}; thawing it", id, pid);
                 let victim = hard_frozen_map().lock().ok()
                     .and_then(|m| m.iter().find(|(_, (p, _))| *p == pid).map(|(i, _)| *i));
                 if let Some(v) = victim { hard_unfreeze_tab(app, v, "a tab was matched into this frozen renderer"); }
@@ -4617,17 +4617,17 @@ async fn cef_assign_tab_pids(app: &tauri::AppHandle, active_id: u32) {
             if held_by_other && !shared_freeze_enabled(app) {
                 if id == active_id {
                     for o in tabs.iter_mut().filter(|o| o.id != id && o.pid == Some(pid)) {
-                        eprintln!(">>> QUARK_PID_RECHECK pid {} moved from tab {} to active tab {}", pid, o.id, id);
+                        eprintln!(">>> TAUX_PID_RECHECK pid {} moved from tab {} to active tab {}", pid, o.id, id);
                         o.pid = None;
                     }
                 } else {
-                    eprintln!(">>> QUARK_PID_RECHECK tab={} ignored: pid {} already belongs to another tab", id, pid);
+                    eprintln!(">>> TAUX_PID_RECHECK tab={} ignored: pid {} already belongs to another tab", id, pid);
                     continue;
                 }
             }
             if let Some(t) = tabs.iter_mut().find(|t| t.id == id) {
                 if t.pid != Some(pid) {
-                    eprintln!(">>> QUARK_PID_RECHECK tab={} matched to renderer pid {} by CPU probe (was {:?})", id, pid, t.pid);
+                    eprintln!(">>> TAUX_PID_RECHECK tab={} matched to renderer pid {} by CPU probe (was {:?})", id, pid, t.pid);
                     t.pid = Some(pid);
                 }
             }
@@ -4842,11 +4842,11 @@ fn reresolve_tab_pid(app: &tauri::AppHandle, id: u32) -> bool {
 
     if let Some(np) = new_pid {
         if Some(np) != current {
-            eprintln!(">>> QUARK_PID_RECHECK tab={} pid {:?} -> {} (alive_before={})", id, current, np, current_alive);
+            eprintln!(">>> TAUX_PID_RECHECK tab={} pid {:?} -> {} (alive_before={})", id, current, np, current_alive);
             tabs[idx].pid = Some(np);
         }
     } else if !current_alive {
-        eprintln!(">>> QUARK_PID_RECHECK tab={} pid {:?} has no working process and no candidate (free={:?})", id, current, free);
+        eprintln!(">>> TAUX_PID_RECHECK tab={} pid {:?} has no working process and no candidate (free={:?})", id, current, free);
     }
     tabs[idx].pid.map(|p| works(p)).unwrap_or(false)
 }
@@ -4915,7 +4915,7 @@ fn kill_orphaned_webkit() {
 }
 
 fn hf_log(msg: &str) {
-    eprintln!(">>> QUARK_HARDFREEZE: {}", msg);
+    eprintln!(">>> TAUX_HARDFREEZE: {}", msg);
 }
 
 fn read_db_setting(app: &tauri::AppHandle, key: &str) -> Option<String> {
@@ -5582,7 +5582,7 @@ fn set_process_priority(pid: u32, niceness: i32) {
         }
     }
     if let Some((tid, err)) = last_err {
-        eprintln!(">>> QUARK_PRIORITY setpriority pid={} tid={} -> {} FAILED: {}", pid, tid, niceness, err);
+        eprintln!(">>> TAUX_PRIORITY setpriority pid={} tid={} -> {} FAILED: {}", pid, tid, niceness, err);
     }
 }
 
@@ -5771,9 +5771,9 @@ fn soft_freeze_tab(app: &tauri::AppHandle, id: u32) {
     if let Some(wv) = app.get_webview(&tab_label(id)) {
         let script = QB_SOFT_FREEZE_JS.replace("__QB_TAB_ID__", &id.to_string());
         if let Err(e) = wv.eval(&script) {
-            eprintln!(">>> QUARK_FREEZE soft-freeze eval id={} FAILED: {}", id, e);
+            eprintln!(">>> TAUX_FREEZE soft-freeze eval id={} FAILED: {}", id, e);
         } else {
-            eprintln!(">>> QUARK_FREEZE soft-freeze id={} ok", id);
+            eprintln!(">>> TAUX_FREEZE soft-freeze id={} ok", id);
         }
     }
 }
@@ -5781,9 +5781,9 @@ fn soft_freeze_tab(app: &tauri::AppHandle, id: u32) {
 fn soft_unfreeze_tab(app: &tauri::AppHandle, id: u32) {
     if let Some(wv) = app.get_webview(&tab_label(id)) {
         if let Err(e) = wv.eval(QB_SOFT_UNFREEZE_JS) {
-            eprintln!(">>> QUARK_FREEZE soft-unfreeze eval id={} FAILED: {}", id, e);
+            eprintln!(">>> TAUX_FREEZE soft-unfreeze eval id={} FAILED: {}", id, e);
         } else {
-            eprintln!(">>> QUARK_FREEZE soft-unfreeze id={} ok", id);
+            eprintln!(">>> TAUX_FREEZE soft-unfreeze id={} ok", id);
         }
     }
 }
@@ -5925,23 +5925,23 @@ fn pin_bar_pid_soon(app: tauri::AppHandle) {
             if let Some(c) = app.get_webview("chrome") {
                 if let Some(pid) = probe_renderer_pid(&|js| c.eval(js).is_ok()) {
                     BAR_RENDERER_PID.store(pid, Ordering::SeqCst);
-                    eprintln!(">>> QUARK_BAR_PID: tab bar renderer is pid {}", pid);
+                    eprintln!(">>> TAUX_BAR_PID: tab bar renderer is pid {}", pid);
                     let shared = app.state::<TabState>().tabs.lock().unwrap_or_else(|e| e.into_inner())
                         .iter().any(|t| t.pid == Some(pid));
-                    if shared { eprintln!(">>> QUARK_BAR_PID: WARNING a tab is mapped to the bar's pid"); }
+                    if shared { eprintln!(">>> TAUX_BAR_PID: WARNING a tab is mapped to the bar's pid"); }
                     return;
                 }
             }
             std::thread::sleep(std::time::Duration::from_millis(800));
         }
-        eprintln!(">>> QUARK_BAR_PID: could not identify the bar's renderer; falling back to the oldest-renderer guess");
+        eprintln!(">>> TAUX_BAR_PID: could not identify the bar's renderer; falling back to the oldest-renderer guess");
     });
 }
 #[cfg(webkit)]
 fn pin_bar_pid_soon(_app: tauri::AppHandle) {}
 
 async fn rebuild_chrome_bar(app: &tauri::AppHandle) {
-    eprintln!(">>> QUARK_BAR: tab bar is dead or hung, rebuilding it");
+    eprintln!(">>> TAUX_BAR: tab bar is dead or hung, rebuilding it");
     let old_pid = bar_pid();
     BAR_BEAT_MS.store(0, Ordering::SeqCst);
     BAR_RENDERER_PID.store(0, Ordering::SeqCst);
@@ -5955,7 +5955,7 @@ async fn rebuild_chrome_bar(app: &tauri::AppHandle) {
         }
     }
     let Some(win) = app.get_window("main") else { return };
-    if let Err(e) = create_chrome_webview(&win) { eprintln!(">>> QUARK_BAR: rebuild failed: {}", e); return; }
+    if let Err(e) = create_chrome_webview(&win) { eprintln!(">>> TAUX_BAR: rebuild failed: {}", e); return; }
     *app.state::<TabState>().last_click_regions.lock().unwrap() = None;
     tokio::time::sleep(std::time::Duration::from_millis(500)).await;
     if let Some(c) = app.get_webview("chrome") {
@@ -5991,7 +5991,7 @@ fn start_ui_watchdog(app: tauri::AppHandle) {
                     if proc_is_stopped(p) {
                         unsafe { libc::kill(p as libc::pid_t, libc::SIGCONT); }
                         hf_log(&format!("WATCHDOG: bar pid {} was stopped, resumed", p));
-                        eprintln!(">>> QUARK_BAR: WATCHDOG bar pid {} was stopped, resumed", p);
+                        eprintln!(">>> TAUX_BAR: WATCHDOG bar pid {} was stopped, resumed", p);
                         if beat != 0 { BAR_BEAT_MS.store(now, Ordering::SeqCst); }
                         continue;
                     }
@@ -6021,7 +6021,7 @@ fn start_ui_watchdog(app: tauri::AppHandle) {
                     }
                 }
                 if age > 20_000 {
-                    eprintln!(">>> QUARK_MONITOR: no stats poll for {}s, closing the hung monitor window", age / 1000);
+                    eprintln!(">>> TAUX_MONITOR: no stats poll for {}s, closing the hung monitor window", age / 1000);
                     let _ = w.destroy();
                     *app.state::<SysMonitorState>().system_monitor_pid.lock().unwrap_or_else(|e| e.into_inner()) = None;
                 }
@@ -6095,9 +6095,9 @@ fn chrome_alert(app: &tauri::AppHandle, msg: &str) {
                 .replace("__MSG__", &serde_json::to_string(msg).unwrap_or_else(|_| "\"\"".into()))
                 .replace("__KIND__", &serde_json::to_string(kind).unwrap_or_else(|_| "\"info\"".into()));
             let r = c.eval(&script);
-            eprintln!(">>> QUARK_ALERT tab bar toast \"{}\" eval_ok={}", msg, r.is_ok());
+            eprintln!(">>> TAUX_ALERT tab bar toast \"{}\" eval_ok={}", msg, r.is_ok());
         }
-        None => eprintln!(">>> QUARK_ALERT could not show \"{}\": no chrome webview", msg),
+        None => eprintln!(">>> TAUX_ALERT could not show \"{}\": no chrome webview", msg),
     }
 }
 
@@ -6131,7 +6131,7 @@ fn probe_watch(app: tauri::AppHandle, id: u32, secs: u64, label: &'static str) {
             tokio::time::sleep(std::time::Duration::from_secs(2)).await;
             elapsed += 2;
             let top = probe_top_procs(&mut proc_prev, 2.0);
-            eprintln!(">>> QUARK_PROBE[{}]   busiest helpers: {}", label,
+            eprintln!(">>> TAUX_PROBE[{}]   busiest helpers: {}", label,
                 top.iter().map(|(p, c, k)| format!("pid {} {:.0}% ({})", p, c, k)).collect::<Vec<_>>().join(", "));
             if label == "cpu" && elapsed >= 4 && elapsed <= secs {
                 if let Some((p, c, k)) = top.first() {
@@ -6140,7 +6140,7 @@ fn probe_watch(app: tauri::AppHandle, id: u32, secs: u64, label: &'static str) {
                         let mut tabs = st.tabs.lock().unwrap_or_else(|e| e.into_inner());
                         if let Some(t) = tabs.iter_mut().find(|t| t.id == id) {
                             if t.pid != Some(*p) {
-                                eprintln!(">>> QUARK_PROBE[cpu] tab {} was matched to pid {:?} but the burn is in pid {}: rematched", id, t.pid, p);
+                                eprintln!(">>> TAUX_PROBE[cpu] tab {} was matched to pid {:?} but the burn is in pid {}: rematched", id, t.pid, p);
                                 t.pid = Some(*p);
                             }
                         }
@@ -6152,7 +6152,7 @@ fn probe_watch(app: tauri::AppHandle, id: u32, secs: u64, label: &'static str) {
                 let tabs = st.tabs.lock().unwrap_or_else(|e| e.into_inner());
                 match tabs.iter().find(|t| t.id == id) {
                     Some(t) => (t.pid, t.frozen, t.suspended),
-                    None => { eprintln!(">>> QUARK_PROBE[{}]: tab {} is gone, stopping", label, id); return; }
+                    None => { eprintln!(">>> TAUX_PROBE[{}]: tab {} is gone, stopping", label, id); return; }
                 }
             };
             let (hb_age, hot, warned) = match app.try_state::<TabHealthState>() {
@@ -6167,14 +6167,14 @@ fn probe_watch(app: tauri::AppHandle, id: u32, secs: u64, label: &'static str) {
             let cpu_pct = match (ticks, last_ticks) { (Some(n), Some(o)) => Some(n.saturating_sub(o) as f64 / 2.0), _ => None };
             last_ticks = ticks;
             eprintln!(
-                ">>> QUARK_PROBE[{}] t+{}s tab={} pid={:?} cpu={} heartbeat_age={} hot_ticks={}/5 warned={} frozen={} suspended={}",
+                ">>> TAUX_PROBE[{}] t+{}s tab={} pid={:?} cpu={} heartbeat_age={} hot_ticks={}/5 warned={} frozen={} suspended={}",
                 label, elapsed, id, pid,
                 cpu_pct.map(|c| format!("{:.0}%", c)).unwrap_or_else(|| "?".into()),
                 hb_age.map(|a| format!("{}s", a)).unwrap_or_else(|| "none".into()),
                 hot, warned, frozen, suspended
             );
         }
-        eprintln!(">>> QUARK_PROBE[{}]: finished watching tab {}", label, id);
+        eprintln!(">>> TAUX_PROBE[{}]: finished watching tab {}", label, id);
     });
 }
 
@@ -6220,7 +6220,7 @@ fn raise_gtk_widget(webview: &tauri::Webview) {
             use gtk::prelude::*;
             if let Some(gdk_win) = widget.window() {
                 gdk_win.raise();
-                eprintln!(">>> QUARK_DEVTOOLS: re-raised inspector above chrome/tab");
+                eprintln!(">>> TAUX_DEVTOOLS: re-raised inspector above chrome/tab");
             }
         }
     }
@@ -6361,14 +6361,14 @@ async fn recycle_shared_renderer(app: tauri::AppHandle, pid: u32, before_mb: u64
         .map(|t| t.id)
         .collect();
     eprintln!(
-        ">>> QUARK_RECYCLE: renderer {} holds {} MB, suspending {:?}, rebuilding tab {}",
+        ">>> TAUX_RECYCLE: renderer {} holds {} MB, suspending {:?}, rebuilding tab {}",
         pid, before_mb, others, active
     );
     for id in others {
         let _ = suspend_tab_force(app.clone(), app.state::<TabState>(), id, manual).await;
     }
     if (!manual && !user_is_away(&app)) || recycle_blocker(&app, manual).is_some() {
-        eprintln!(">>> QUARK_RECYCLE: aborted, user came back or a tab became busy");
+        eprintln!(">>> TAUX_RECYCLE: aborted, user came back or a tab became busy");
         return;
     }
     if let Some(wv) = app.get_webview(&tab_label(active)) {
@@ -6376,7 +6376,7 @@ async fn recycle_shared_renderer(app: tauri::AppHandle, pid: u32, before_mb: u64
     }
     if is_web_process_pid(pid) && pid_is_our_descendant(pid) && !is_protected_pid(&app, pid) {
         let rc = unsafe { libc::kill(pid as libc::pid_t, libc::SIGKILL) };
-        eprintln!(">>> QUARK_RECYCLE: SIGKILL renderer {} rc={}", pid, rc);
+        eprintln!(">>> TAUX_RECYCLE: SIGKILL renderer {} rc={}", pid, rc);
         for _ in 0..40 {
             if !std::path::Path::new(&format!("/proc/{}", pid)).exists() {
                 break;
@@ -6384,18 +6384,18 @@ async fn recycle_shared_renderer(app: tauri::AppHandle, pid: u32, before_mb: u64
             tokio::time::sleep(std::time::Duration::from_millis(50)).await;
         }
         eprintln!(
-            ">>> QUARK_RECYCLE: renderer {} gone={}",
+            ">>> TAUX_RECYCLE: renderer {} gone={}",
             pid,
             !std::path::Path::new(&format!("/proc/{}", pid)).exists()
         );
     } else {
-        eprintln!(">>> QUARK_RECYCLE: pid {} failed the safety checks, not killing", pid);
+        eprintln!(">>> TAUX_RECYCLE: pid {} failed the safety checks, not killing", pid);
     }
     let _ = hard_reload_tab(app.clone(), app.state::<TabState>(), active).await;
     tokio::time::sleep(std::time::Duration::from_secs(4)).await;
     let after = shared_renderer_pid(&app);
     eprintln!(
-        ">>> QUARK_RECYCLE: old renderer {} ({} MB) done, renderer now {:?}",
+        ">>> TAUX_RECYCLE: old renderer {} ({} MB) done, renderer now {:?}",
         pid, before_mb, after
     );
 }
@@ -6437,11 +6437,11 @@ fn start_renderer_recycle_monitor(app: &tauri::AppHandle) {
                 continue;
             }
             if let Some(reason) = recycle_blocker(&app, false) {
-                eprintln!(">>> QUARK_RECYCLE: wanted (renderer {} MB, avail {}/{} MB) but blocked: {}", mb, avail_mb, total_mb, reason);
+                eprintln!(">>> TAUX_RECYCLE: wanted (renderer {} MB, avail {}/{} MB) but blocked: {}", mb, avail_mb, total_mb, reason);
                 continue;
             }
             LAST_MS.store(now_ms(), Ordering::SeqCst);
-            eprintln!(">>> QUARK_RECYCLE: trigger renderer_high={} ram_low={} (renderer {} MB, avail {}/{} MB)", renderer_high, ram_low, mb, avail_mb, total_mb);
+            eprintln!(">>> TAUX_RECYCLE: trigger renderer_high={} ram_low={} (renderer {} MB, avail {}/{} MB)", renderer_high, ram_low, mb, avail_mb, total_mb);
             recycle_shared_renderer(app.clone(), pid, mb, true).await;
         }
     });
@@ -6511,7 +6511,7 @@ fn kill_renderer_for_tab(app: &tauri::AppHandle, id: u32, pid: u32, why: &str) -
     if is_protected_pid(app, pid) || !is_web_process_pid(pid) || !pid_is_our_descendant(pid) { return false; }
     let pss_mb = read_pss_kb(pid).unwrap_or(0) / 1024;
     if pss_mb < MIN_KILL_MB {
-        eprintln!(">>> QUARK_KILL: not killing pid {} for tab {} ({} MB is under {} MB, why={}) - match may be wrong", pid, id, pss_mb, MIN_KILL_MB, why);
+        eprintln!(">>> TAUX_KILL: not killing pid {} for tab {} ({} MB is under {} MB, why={}) - match may be wrong", pid, id, pss_mb, MIN_KILL_MB, why);
         return false;
     }
     let also_mapped: Vec<u32> = match app.try_state::<TabState>() {
@@ -6521,7 +6521,7 @@ fn kill_renderer_for_tab(app: &tauri::AppHandle, id: u32, pid: u32, why: &str) -
     };
     let mb = read_pss_kb(pid).unwrap_or(0) / 1024;
     let rc = unsafe { libc::kill(pid as libc::pid_t, libc::SIGKILL) };
-    eprintln!(">>> QUARK_KILL: SIGKILLed renderer {} for tab {} ({} MB, rc={}, why={}, also_mapped_to={:?})", pid, id, mb, rc, why, also_mapped);
+    eprintln!(">>> TAUX_KILL: SIGKILLed renderer {} for tab {} ({} MB, rc={}, why={}, also_mapped_to={:?})", pid, id, mb, rc, why, also_mapped);
     if rc == 0 {
         if let Some(st) = app.try_state::<TabState>() {
             for t in st.tabs.lock().unwrap_or_else(|e| e.into_inner()).iter_mut().filter(|t| t.pid == Some(pid)) {
@@ -6538,7 +6538,7 @@ fn watch_old_renderer(app: &tauri::AppHandle, id: u32, old_pid: Option<u32>) {
     std::thread::spawn(move || {
         std::thread::sleep(std::time::Duration::from_secs(3));
         if !std::path::Path::new(&format!("/proc/{}", pid)).exists() {
-            eprintln!(">>> QUARK_HUNG_NAV: old renderer pid {} of tab {} is gone, memory returned", pid, id);
+            eprintln!(">>> TAUX_HUNG_NAV: old renderer pid {} of tab {} is gone, memory returned", pid, id);
             return;
         }
         let used_by_tab = app.try_state::<TabState>()
@@ -6547,21 +6547,21 @@ fn watch_old_renderer(app: &tauri::AppHandle, id: u32, old_pid: Option<u32>) {
         let is_ui = is_protected_pid(&app, pid);
         let is_renderer = is_web_process_pid(pid) && pid_is_our_descendant(pid);
         if used_by_tab || is_ui || !is_renderer {
-            eprintln!(">>> QUARK_HUNG_NAV: pid {} survived but not killing (used_by_tab={} is_ui={} renderer={})", pid, used_by_tab, is_ui, is_renderer);
+            eprintln!(">>> TAUX_HUNG_NAV: pid {} survived but not killing (used_by_tab={} is_ui={} renderer={})", pid, used_by_tab, is_ui, is_renderer);
             return;
         }
         let mb = read_pss_kb(pid).unwrap_or(0) / 1024;
         if mb < MIN_KILL_MB {
-            eprintln!(">>> QUARK_HUNG_NAV: orphan pid {} of tab {} is only {} MB, leaving it", pid, id, mb);
+            eprintln!(">>> TAUX_HUNG_NAV: orphan pid {} of tab {} is only {} MB, leaving it", pid, id, mb);
             return;
         }
         let rc = unsafe { libc::kill(pid as libc::pid_t, libc::SIGKILL) };
-        eprintln!(">>> QUARK_HUNG_NAV: SIGKILLed orphaned renderer {} of tab {} ({} MB, rc={})", pid, id, mb, rc);
+        eprintln!(">>> TAUX_HUNG_NAV: SIGKILLed orphaned renderer {} of tab {} ({} MB, rc={})", pid, id, mb, rc);
     });
 }
 
 fn restart_hung_tab(app: &tauri::AppHandle, id: u32) {
-    eprintln!(">>> QUARK_HUNG_NAV: tab {} is not responding, rebuilding its webview", id);
+    eprintln!(">>> TAUX_HUNG_NAV: tab {} is not responding, rebuilding its webview", id);
     chrome_alert(app, "Tab wasn't responding - restarted it");
     let app2 = app.clone();
     tauri::async_runtime::spawn(async move {
@@ -6792,11 +6792,11 @@ fn handle_window_focused(app: &tauri::AppHandle, win: u32) {
         if FOCUS_GEN.load(Ordering::SeqCst) != gen { return; }
         let Some(w) = app2.get_window(&win_label(win)) else { return };
         if !w.is_focused().unwrap_or(false) {
-            eprintln!(">>> QUARK_FOCUS: handler: is_focused()=false after 60ms, retrying");
+            eprintln!(">>> TAUX_FOCUS: handler: is_focused()=false after 60ms, retrying");
             // is_focused() can still lag right after an alt-tab restore: retry once before giving up.
             tokio::time::sleep(std::time::Duration::from_millis(200)).await;
-            if FOCUS_GEN.load(Ordering::SeqCst) != gen { eprintln!(">>> QUARK_FOCUS: handler: superseded by a newer focus event"); return; }
-            if !w.is_focused().unwrap_or(false) { eprintln!(">>> QUARK_FOCUS: handler: still not focused, giving up (nothing refocused)"); return; }
+            if FOCUS_GEN.load(Ordering::SeqCst) != gen { eprintln!(">>> TAUX_FOCUS: handler: superseded by a newer focus event"); return; }
+            if !w.is_focused().unwrap_or(false) { eprintln!(">>> TAUX_FOCUS: handler: still not focused, giving up (nothing refocused)"); return; }
         }
         recover_stuck_dock_preview(&app2, win);
         tokio::time::sleep(std::time::Duration::from_millis(60)).await;
@@ -6815,12 +6815,12 @@ fn handle_window_focused(app: &tauri::AppHandle, win: u32) {
                 refocus_active_tab_soon(&app3, win);
             }
             if was_chrome {
-                eprintln!(">>> QUARK_FOCUS: handler: refocusing the CHROME bar (last key was typed there)");
+                eprintln!(">>> TAUX_FOCUS: handler: refocusing the CHROME bar (last key was typed there)");
                 if let Some(wv) = chrome_for(&app3, 0) { let _ = wv.set_focus(); }
             } else {
                 let focused_bubble = app3.try_state::<FocusedBubble>().and_then(|f| *f.0.lock().unwrap());
                 let target = focused_bubble.unwrap_or(active_of(&app3, win));
-                eprintln!(">>> QUARK_FOCUS: handler: refocusing TAB {}", target);
+                eprintln!(">>> TAUX_FOCUS: handler: refocusing TAB {}", target);
                 refocus_active_tab_soon(&app3, win);
                 if let Some(wv) = app3.get_webview(&tab_label(target)) { let _ = wv.set_focus(); }
             }
@@ -7313,7 +7313,7 @@ fn ensure_devtools_observer(app: &tauri::AppHandle, wv: &tauri::Webview, id: u32
                 let frame = &v["frameTree"]["frame"];
                 let url = frame["url"].as_str().unwrap_or("");
                 if frame["unreachableUrl"].as_str().is_some() || url.starts_with("chrome-error:") {
-                    eprintln!(">>> QUARK_ERRPAGE: tab {} native error page (url={})", tab, url);
+                    eprintln!(">>> TAUX_ERRPAGE: tab {} native error page (url={})", tab, url);
                     let app3 = app2.clone();
                     tauri::async_runtime::spawn(async move {
                         if let Some(w) = app3.get_webview(&tab_label(tab)) { redirect_to_error_page(&app3, &w); }
@@ -8124,13 +8124,13 @@ fn refresh_js_block(app: &tauri::AppHandle, id: u32, is_local_page: bool) {
         r#"{{"id":{mid},"method":"Emulation.setScriptExecutionDisabled","params":{{"value":{block}}}}}"#
     );
     if wv.send_dev_tools_message(msg.as_bytes()).is_err() {
-        eprintln!(">>> QUARK_JS: tab {} could not send the script-block message", id);
+        eprintln!(">>> TAUX_JS: tab {} could not send the script-block message", id);
         return;
     }
     let mut set = JS_BLOCKED_TABS.lock().unwrap_or_else(|e| e.into_inner());
     set.retain(|t| *t != id);
     if block { set.push(id); }
-    eprintln!(">>> QUARK_JS: tab {} scripts_blocked={}", id, block);
+    eprintln!(">>> TAUX_JS: tab {} scripts_blocked={}", id, block);
 }
 
 fn perform_navigation(app: &tauri::AppHandle, active: u32, url: &str) {
@@ -8195,9 +8195,9 @@ fn perform_navigation(app: &tauri::AppHandle, active: u32, url: &str) {
 }
 
 fn external_search_url(app: &tauri::AppHandle, query: &str) -> Option<url::Url> {
-    let engine = read_db_setting(app, "search_engine").unwrap_or_else(|| "quark".to_string());
+    let engine = read_db_setting(app, "search_engine").unwrap_or_else(|| "taux".to_string());
     let template = match engine.as_str() {
-        "quark" | "local" | "searxng" => return None,
+        "taux" | "local" | "searxng" => return None,
         "brave" => "https://search.brave.com/search?q=%s".to_string(),
         "google" => "https://www.google.com/search?q=%s".to_string(),
         "bing" => "https://www.bing.com/search?q=%s".to_string(),
@@ -8251,7 +8251,7 @@ async fn ddg_webview_fetch(app: &tauri::AppHandle, url: String, rid: u64, timeou
         w.navigate(parsed).map_err(|e| e.to_string())?;
     } else {
         tauri::WebviewWindowBuilder::new(app, DDG_SCRAPER_LABEL, tauri::WebviewUrl::External(parsed))
-            .title("Quark search helper")
+            .title("TauX search helper")
             .visible(false)
             .focused(false)
             .skip_taskbar(true)
@@ -8259,7 +8259,7 @@ async fn ddg_webview_fetch(app: &tauri::AppHandle, url: String, rid: u64, timeou
             .inner_size(1024.0, 768.0)
             .initialization_script(DDG_SCRAPER_JS)
             .on_navigation(|u| {
-                if u.scheme() == "quarkscrape" {
+                if u.scheme() == "tauxscrape" {
                     if let Some(d) = u.query_pairs().find(|(k, _)| k == "d").map(|(_, v)| v.into_owned()) {
                         if let Ok(v) = serde_json::from_str::<serde_json::Value>(&d) {
                             let r = v["rid"].as_str().and_then(|x| x.parse::<u64>().ok()).unwrap_or(0);
@@ -8633,7 +8633,7 @@ fn try_recycle_for_history_nav(app: &tauri::AppHandle, state: &State<'_, TabStat
             tab.url = target.clone();
             tab.suppress_push = true;
         }
-        eprintln!(">>> QUARK_RECYCLE: tab {} web process at {}MB - {} via a fresh webview -> {}",
+        eprintln!(">>> TAUX_RECYCLE: tab {} web process at {}MB - {} via a fresh webview -> {}",
             id, mb, if back { "going Back" } else { "going Forward" }, target);
 
         let app2 = app.clone();
@@ -8739,7 +8739,7 @@ struct SavedPassword {
 
 fn get_or_create_master_key() -> Result<[u8; 32], String> {
     use rand::RngCore;
-    let entry = keyring::Entry::new("quark-browser", "password-master-key")
+    let entry = keyring::Entry::new("taux", "password-master-key")
         .map_err(|e| e.to_string())?;
     match entry.get_password() {
         Ok(b64) => {
@@ -8894,10 +8894,10 @@ fn apply_script_block(_app: &tauri::AppHandle, id: u32, wv: &webkit2gtk::WebView
     match wv.settings() {
         Some(settings) => {
             settings.set_enable_javascript(!block);
-            eprintln!(">>> QUARK_JS: tab {} javascript_enabled={}", id, !block);
+            eprintln!(">>> TAUX_JS: tab {} javascript_enabled={}", id, !block);
         }
         None => {
-            eprintln!(">>> QUARK_JS: tab {} - could not get WebKitSettings, block not applied", id);
+            eprintln!(">>> TAUX_JS: tab {} - could not get WebKitSettings, block not applied", id);
         }
     }
 }
@@ -8942,7 +8942,7 @@ fn open_save_password_window(app_handle: &tauri::AppHandle, origin: &str, userna
         serde_json::to_string(&shown_pw).unwrap_or_else(|_| "\"\"".into()),
     );
     if eval_prompt_js(app_handle, &js) {
-        eprintln!(">>> QUARK_PW: save-password prompt shown in the active tab for {}", origin);
+        eprintln!(">>> TAUX_PW: save-password prompt shown in the active tab for {}", origin);
         return;
     }
 
@@ -8993,11 +8993,11 @@ fn open_save_password_window(app_handle: &tauri::AppHandle, origin: &str, userna
         Ok(win) => {
             let _ = win.show();
             let _ = win.set_focus();
-            eprintln!(">>> QUARK_PW: save-password-prompt opened for {}", origin);
+            eprintln!(">>> TAUX_PW: save-password-prompt opened for {}", origin);
         }
 
         Err(e) => {
-            eprintln!(">>> QUARK_PW: FAILED to open save-password-prompt: {}", e);
+            eprintln!(">>> TAUX_PW: FAILED to open save-password-prompt: {}", e);
         }
     }
 }
@@ -9011,7 +9011,7 @@ fn stage_password_for_save_impl(
     let db_state = app_handle.state::<DbState>();
     let pending = app_handle.state::<PendingPasswordSave>();
 
-    eprintln!(">>> QUARK_PW_DEBUG: stage_password_for_save called for origin={} username={}", origin, username);
+    eprintln!(">>> TAUX_PW_DEBUG: stage_password_for_save called for origin={} username={}", origin, username);
 
     let existing_enc: Option<String> = {
         let conn = db_state.conn.lock().unwrap_or_else(|e| e.into_inner());
@@ -9025,7 +9025,7 @@ fn stage_password_for_save_impl(
             .optional()
             .map_err(|e| e.to_string())?;
         if blocked.is_some() {
-            eprintln!(">>> QUARK_PW_DEBUG: stage_password_for_save - origin is blocked, skipping");
+            eprintln!(">>> TAUX_PW_DEBUG: stage_password_for_save - origin is blocked, skipping");
             return Ok(());
         }
 
@@ -9040,7 +9040,7 @@ fn stage_password_for_save_impl(
 
     if let Some(enc) = existing_enc {
         if decrypt_password(&enc).map(|p| p == password).unwrap_or(false) {
-            eprintln!(">>> QUARK_PW_DEBUG: stage_password_for_save - identical credential already saved, skipping");
+            eprintln!(">>> TAUX_PW_DEBUG: stage_password_for_save - identical credential already saved, skipping");
             return Ok(());
         }
     }
@@ -9259,7 +9259,7 @@ async fn start_download(app: tauri::AppHandle, url_string: String, filename: Str
                 chosen
             }
             None => {
-                eprintln!("[QUARK] download of {} cancelled at save dialog", url_string);
+                eprintln!("[TAUX] download of {} cancelled at save dialog", url_string);
                 eprintln!("[QB_DEBUG] start_download: save dialog returned None (cancelled or dialog itself failed to show)");
                 return;
             }
@@ -9322,7 +9322,7 @@ async fn start_download(app: tauri::AppHandle, url_string: String, filename: Str
         run_download(app, id, url_string, path, 0).await;
         eprintln!("[QB_DEBUG] start_download: run_download returned for id={}", id);
     } else {
-        eprintln!("[QUARK] download of {} failed: could not create DB row", url_string);
+        eprintln!("[TAUX] download of {} failed: could not create DB row", url_string);
         eprintln!("[QB_DEBUG] start_download: id_opt was None - DB insert failed, check conn.execute error above (currently swallowed by .ok())");
     }
 }
@@ -9731,7 +9731,7 @@ fn handle_tab_menu_action(app: tauri::AppHandle, action: String, id: u32) {
             }
             "duplicate" => { let _ = request_duplicate_tab(app.clone(), id); }
             "rename" => {
-                eprintln!(">>> QUARK_RENAME: menu action for tab {}", id);
+                eprintln!(">>> TAUX_RENAME: menu action for tab {}", id);
                 let chrome_ok = !VTABS_ENABLED.load(Ordering::SeqCst) && chrome_wv(&app)
                     .map(|c| c.eval(&format!("if(window.__qbStartTabRename){{window.__qbStartTabRename({});}}", id)).is_ok())
                     .unwrap_or(false);
@@ -9747,7 +9747,7 @@ fn handle_tab_menu_action(app: tauri::AppHandle, action: String, id: u32) {
             "suspend" => { let _ = suspend_tab(app.clone(), app.state::<TabState>(), id).await; }
             "mute" => { let _ = toggle_tab_mute(app.clone(), app.state::<TabState>(), id).await; }
             "minimize" => {
-                eprintln!("[QUARK] tab menu: minimize {} -> asking chrome to animate", id);
+                eprintln!("[TAUX] tab menu: minimize {} -> asking chrome to animate", id);
                 let animated = chrome_wv(&app).map(|chrome_wv| {
                     chrome_wv.eval(&format!(
                         "if(window.__qbMinimizeTabAnimated){{window.__qbMinimizeTabAnimated({id});}}else{{window.__TAURI__.core.invoke('minimize_tab',{{id:{id}}});}}",
@@ -9809,12 +9809,12 @@ fn now_ms() -> u64 {
 }
 
 fn mem_limit_env_mb() -> Option<u64> {
-    std::env::var("QUARK_MEM_LIMIT_MB").ok()?.parse::<u64>().ok().filter(|&m| m > 0)
+    std::env::var("TAUX_MEM_LIMIT_MB").ok()?.parse::<u64>().ok().filter(|&m| m > 0)
 }
 
 fn mem_burst_config() -> Option<(u64, u64)> {
     let limit = mem_limit_env_mb()?;
-    let pct: u64 = std::env::var("QUARK_MEM_BURST_PERCENT").ok().and_then(|v| v.parse().ok()).unwrap_or(15);
+    let pct: u64 = std::env::var("TAUX_MEM_BURST_PERCENT").ok().and_then(|v| v.parse().ok()).unwrap_or(15);
     if pct == 0 { None } else { Some((limit, pct)) }
 }
 
@@ -9854,42 +9854,42 @@ fn setup_tab_cgroup(app: tauri::AppHandle) {
     if TURBO_MODE.load(Ordering::SeqCst) { return; }
     let Some(limit) = mem_limit_env_mb() else { return };
     let Some(base) = own_cgroup_dir() else {
-        eprintln!(">>> QUARK_MEM: no cgroup v2 information; tab memory limit NOT applied");
+        eprintln!(">>> TAUX_MEM: no cgroup v2 information; tab memory limit NOT applied");
         return;
     };
     let main_dir = base.join("main");
     let tabs_dir = base.join("tabs");
     if let Err(e) = fs::create_dir_all(&main_dir).and_then(|_| fs::create_dir_all(&tabs_dir)) {
-        eprintln!(">>> QUARK_MEM: can't create sub-groups in {} ({}); tab memory limit NOT applied", base.display(), e);
+        eprintln!(">>> TAUX_MEM: can't create sub-groups in {} ({}); tab memory limit NOT applied", base.display(), e);
         return;
     }
     for pid in fs::read_to_string(base.join("cgroup.procs")).unwrap_or_default().lines() {
         let _ = fs::write(main_dir.join("cgroup.procs"), pid.trim());
     }
     if let Err(e) = fs::write(base.join("cgroup.subtree_control"), "+memory") {
-        eprintln!(">>> QUARK_MEM: can't enable the memory controller ({}); tab memory limit NOT applied", e);
+        eprintln!(">>> TAUX_MEM: can't enable the memory controller ({}); tab memory limit NOT applied", e);
         return;
     }
     if let Err(e) = fs::write(tabs_dir.join("memory.max"), (limit * 1024 * 1024).to_string()) {
-        eprintln!(">>> QUARK_MEM: can't set memory.max ({}); tab memory limit NOT applied", e);
+        eprintln!(">>> TAUX_MEM: can't set memory.max ({}); tab memory limit NOT applied", e);
         return;
     }
-    if let Some(mb) = std::env::var("QUARK_MEM_SWAP_LIMIT_MB").ok().and_then(|v| v.parse::<u64>().ok()) {
+    if let Some(mb) = std::env::var("TAUX_MEM_SWAP_LIMIT_MB").ok().and_then(|v| v.parse::<u64>().ok()) {
         let _ = fs::write(tabs_dir.join("memory.swap.max"), (mb * 1024 * 1024).to_string());
-    } else if std::env::var("QUARK_MEM_DISABLE_SWAP").is_ok() {
+    } else if std::env::var("TAUX_MEM_DISABLE_SWAP").is_ok() {
         let _ = fs::write(tabs_dir.join("memory.swap.max"), "0");
     }
     if let Err(e) = fs::write(tabs_dir.join("cgroup.subtree_control"), "+memory") {
-        eprintln!(">>> QUARK_MEM: can't enable per-tab memory control ({}); tab limit still applies, but active-tab protection and background reclaim won't work", e);
+        eprintln!(">>> TAUX_MEM: can't enable per-tab memory control ({}); tab limit still applies, but active-tab protection and background reclaim won't work", e);
     }
-    if let Some(mb) = std::env::var("QUARK_MAIN_HIGH_MB").ok().and_then(|v| v.parse::<u64>().ok()).filter(|&m| m > 0) {
+    if let Some(mb) = std::env::var("TAUX_MAIN_HIGH_MB").ok().and_then(|v| v.parse::<u64>().ok()).filter(|&m| m > 0) {
         match fs::write(main_dir.join("memory.high"), (mb * 1024 * 1024).to_string()) {
-            Ok(_) => eprintln!(">>> QUARK_MEM: main app soft-capped at {}MB (memory.high)", mb),
-            Err(e) => eprintln!(">>> QUARK_MEM: can't set memory.high on the main app ({})", e),
+            Ok(_) => eprintln!(">>> TAUX_MEM: main app soft-capped at {}MB (memory.high)", mb),
+            Err(e) => eprintln!(">>> TAUX_MEM: can't set memory.high on the main app ({})", e),
         }
     }
     let _ = TABS_CGROUP.set(tabs_dir.clone());
-    eprintln!(">>> QUARK_MEM: tabs limited to {}MB ({})", limit, tabs_dir.display());
+    eprintln!(">>> TAUX_MEM: tabs limited to {}MB ({})", limit, tabs_dir.display());
     start_tab_reclaimer(app.clone());
     start_idle_reclaimer(app.clone());
 
@@ -9899,14 +9899,14 @@ fn setup_tab_cgroup(app: tauri::AppHandle) {
         let mut handled: std::collections::HashSet<u32> = std::collections::HashSet::new();
         let mut seen_names: std::collections::HashSet<String> = std::collections::HashSet::new();
         let mut last_alive: Vec<u32> = Vec::new();
-        eprintln!(">>> QUARK_MEM: tab mover thread started");
+        eprintln!(">>> TAUX_MEM: tab mover thread started");
         let mut waited_ms = 0u64;
         while CHROME_WEBVIEW_PID.get().is_none() && waited_ms < 20_000 {
             std::thread::sleep(std::time::Duration::from_millis(250));
             waited_ms += 250;
         }
         if CHROME_WEBVIEW_PID.get().is_none() {
-            eprintln!(">>> QUARK_MEM: tab bar pid still unknown after 20s; the oldest web process will be treated as the tab bar");
+            eprintln!(">>> TAUX_MEM: tab bar pid still unknown after 20s; the oldest web process will be treated as the tab bar");
         }
         loop {
             std::thread::sleep(std::time::Duration::from_millis(1000));
@@ -9917,15 +9917,15 @@ fn setup_tab_cgroup(app: tauri::AppHandle) {
             for (pid, p) in sys.processes() {
                 let pu = pid.as_u32();
                 if tree.contains(&pu) && p.name().contains("WebKit") && seen_names.insert(p.name().to_string()) {
-                    eprintln!(">>> QUARK_MEM: mover sees process '{}' (pid {}) under the app", p.name(), pu);
+                    eprintln!(">>> TAUX_MEM: mover sees process '{}' (pid {}) under the app", p.name(), pu);
                 }
                 if !tree.contains(&pu) || skip.contains(&pu) || !is_tab_renderer(pu, p.name()) { continue; }
                 alive.insert(pu);
                 if handled.contains(&pu) { continue; }
                 handled.insert(pu);
                 match move_into_tab_cgroup(pu) {
-                    Ok(()) => eprintln!(">>> QUARK_MEM: web process {} moved into its own group under the limited tabs group", pu),
-                    Err(e) => eprintln!(">>> QUARK_MEM: could not move web process {} ({})", pu, e),
+                    Ok(()) => eprintln!(">>> TAUX_MEM: web process {} moved into its own group under the limited tabs group", pu),
+                    Err(e) => eprintln!(">>> TAUX_MEM: could not move web process {} ({})", pu, e),
                 }
             }
             for gone in handled.iter().filter(|p| !alive.contains(*p)) {
@@ -9935,7 +9935,7 @@ fn setup_tab_cgroup(app: tauri::AppHandle) {
             let mut now_alive: Vec<u32> = alive.iter().copied().collect();
             now_alive.sort();
             if now_alive != last_alive {
-                eprintln!(">>> QUARK_MEM: tab web processes now {:?} (app tree has {} processes)", now_alive, tree.len());
+                eprintln!(">>> TAUX_MEM: tab web processes now {:?} (app tree has {} processes)", now_alive, tree.len());
                 last_alive = now_alive;
             }
         }
@@ -10020,7 +10020,7 @@ fn start_tab_reclaimer(app: tauri::AppHandle) {
             if let Err(e) = &res {
                 if e.kind() == std::io::ErrorKind::NotFound {
                     if !warned_no_reclaim {
-                        eprintln!(">>> QUARK_MEM: memory.reclaim not available (kernel < 5.19 or no per-tab group); background reclaim off");
+                        eprintln!(">>> TAUX_MEM: memory.reclaim not available (kernel < 5.19 or no per-tab group); background reclaim off");
                         warned_no_reclaim = true;
                     }
                     std::thread::sleep(std::time::Duration::from_secs(5));
@@ -10030,7 +10030,7 @@ fn start_tab_reclaimer(app: tauri::AppHandle) {
             let after = tabs_memory_current_mb().unwrap_or(cur);
             if after + 8 < cur {
                 stalls = 0;
-                eprintln!(">>> QUARK_MEM: reclaimed {}MB from background tab pid {} (tabs {}MB -> {}MB of {}MB)", cur - after, pid, cur, after, limit);
+                eprintln!(">>> TAUX_MEM: reclaimed {}MB from background tab pid {} (tabs {}MB -> {}MB of {}MB)", cur - after, pid, cur, after, limit);
             } else {
                 stalls += 1;
                 if stalls >= 3 {
@@ -10083,7 +10083,7 @@ fn start_idle_reclaimer(app: tauri::AppHandle) {
                     .or_else(|_| std::fs::write(&file, format!("{}M", want)));
                 last_reclaim.insert(pid, now);
                 let after_mb = read_pss_kb(pid).unwrap_or(before_mb) / 1024;
-                eprintln!(">>> QUARK_MEM: idle reclaim pid {} (background {}s): {} MB -> {} MB in RAM", pid, secs, before_mb, after_mb);
+                eprintln!(">>> TAUX_MEM: idle reclaim pid {} (background {}s): {} MB -> {} MB in RAM", pid, secs, before_mb, after_mb);
             }
         }
     });
@@ -10100,7 +10100,7 @@ fn mem_burst_touch(hold_ms: u64) {
             BURST_RUNNING.store(false, Ordering::SeqCst);
             return;
         }
-        eprintln!(">>> QUARK_MEM: load headroom on (tabs {}MB -> {}MB)", limit, raised);
+        eprintln!(">>> TAUX_MEM: load headroom on (tabs {}MB -> {}MB)", limit, raised);
 
         while now_ms() < BURST_UNTIL_MS.load(Ordering::SeqCst) {
             std::thread::sleep(std::time::Duration::from_millis(1000));
@@ -10112,14 +10112,14 @@ fn mem_burst_touch(hold_ms: u64) {
             }
         }
         tabs_set_max_mb(limit);
-        eprintln!(">>> QUARK_MEM: load headroom off (tabs back to {}MB)", limit);
+        eprintln!(">>> TAUX_MEM: load headroom off (tabs back to {}MB)", limit);
         BURST_RUNNING.store(false, Ordering::SeqCst);
         if BURST_UNTIL_MS.load(Ordering::SeqCst) > now_ms() { mem_burst_touch(0); }
     });
 }
 
 fn apply_memory_limit_if_configured(db_path: &std::path::Path) {
-    if std::env::var("QUARK_MEM_LIMIT_APPLIED").is_ok() || memory_profile_is_turbo(db_path) {
+    if std::env::var("TAUX_MEM_LIMIT_APPLIED").is_ok() || memory_profile_is_turbo(db_path) {
         return;
     }
 
@@ -10151,7 +10151,7 @@ fn apply_memory_limit_if_configured(db_path: &std::path::Path) {
         });
 
     eprintln!(
-        ">>> QUARK_MEM: relaunching with a {}MB limit on tabs only (swap {})",
+        ">>> TAUX_MEM: relaunching with a {}MB limit on tabs only (swap {})",
         limit_mb,
         match swap_limit_mb { Some(0) => "disabled".to_string(), Some(n) => format!("limited to {}MB", n), None => "unlimited".to_string() }
     );
@@ -10161,7 +10161,7 @@ fn apply_memory_limit_if_configured(db_path: &std::path::Path) {
     cmd.arg("--user")
         .arg("--scope")
         .arg(format!("--unit=app-{}-{}", QB_APP_ID, std::process::id()))
-        .arg("--description=Quark")
+        .arg("--description=TauX")
         .arg("-p")
         .arg("Delegate=yes");
 
@@ -10176,17 +10176,17 @@ fn apply_memory_limit_if_configured(db_path: &std::path::Path) {
         .arg("--")
         .arg(&exe)
         .args(&args)
-        .env("QUARK_MEM_LIMIT_APPLIED", "1")
-        .env("QUARK_MEM_LIMIT_MB", limit_mb.to_string())
-        .env("QUARK_MEM_BURST_PERCENT", burst_percent.to_string())
-        .env("QUARK_MAIN_HIGH_MB", main_high_mb.to_string());
+        .env("TAUX_MEM_LIMIT_APPLIED", "1")
+        .env("TAUX_MEM_LIMIT_MB", limit_mb.to_string())
+        .env("TAUX_MEM_BURST_PERCENT", burst_percent.to_string())
+        .env("TAUX_MAIN_HIGH_MB", main_high_mb.to_string());
     if let Some(n) = swap_limit_mb {
-        relaunch.env("QUARK_MEM_SWAP_LIMIT_MB", n.to_string());
+        relaunch.env("TAUX_MEM_SWAP_LIMIT_MB", n.to_string());
     }
     let err = relaunch.exec();
 
     eprintln!(
-        ">>> QUARK_MEM: failed to apply memory limit ({}), starting unlimited instead",
+        ">>> TAUX_MEM: failed to apply memory limit ({}), starting unlimited instead",
         err
     );
 }
@@ -10227,19 +10227,19 @@ fn apply_gpu_settings_if_configured(db_path: &std::path::Path) {
         .unwrap_or(false);
 
     if vaapi_enabled && hw_accel_enabled {
-        eprintln!(">>> QUARK_GPU: VA-API video decoding enabled, lowering video CPU usage");
+        eprintln!(">>> TAUX_GPU: VA-API video decoding enabled, lowering video CPU usage");
         std::env::set_var("WEBKIT_GST_ENABLE_LEGACY_VAAPI", "1");
 
     } else if vaapi_enabled && !hw_accel_enabled {
-        eprintln!(">>> QUARK_GPU: VA-API requested but hardware acceleration is off, skipping");
+        eprintln!(">>> TAUX_GPU: VA-API requested but hardware acceleration is off, skipping");
     }
 
     let set_if_unset = |var: &str, val: &str| {
         if std::env::var_os(var).is_none() {
             std::env::set_var(var, val);
-            eprintln!(">>> QUARK_PERF: {}={}", var, val);
+            eprintln!(">>> TAUX_PERF: {}={}", var, val);
         } else {
-            eprintln!(">>> QUARK_PERF: {} already set in environment, leaving it", var);
+            eprintln!(">>> TAUX_PERF: {} already set in environment, leaving it", var);
         }
     };
     if read_setting("skia_cpu_rendering").map(|v| v == "true").unwrap_or(false) {
@@ -10326,7 +10326,7 @@ fn qb_filter_ready(filter: *mut std::ffi::c_void) {
         let pending = std::mem::take(&mut rt.pending);
         for ucm in &pending { qb_filter_add_to(ucm, filter); }
     });
-    eprintln!(">>> QUARK_BLOCK: content filter ready and attached");
+    eprintln!(">>> TAUX_BLOCK: content filter ready and attached");
 }
 
 #[cfg(webkit)]
@@ -10341,7 +10341,7 @@ fn qb_filter_failed(what: &str, err: *mut qb_filter_ffi::GError) {
             s
         }
     };
-    eprintln!(">>> QUARK_BLOCK: {} failed: {}", what, msg);
+    eprintln!(">>> TAUX_BLOCK: {} failed: {}", what, msg);
     QB_FILTER.with(|rt| {
         let mut rt = rt.borrow_mut();
         rt.unavailable = true;
@@ -10371,7 +10371,7 @@ unsafe extern "C" fn qb_filter_on_load(
         return;
     }
     if !err.is_null() { qb_filter_ffi::g_error_free(err); }
-    eprintln!(">>> QUARK_BLOCK: no cached filter, compiling easylist.json (first run only)");
+    eprintln!(">>> TAUX_BLOCK: no cached filter, compiling easylist.json (first run only)");
     let job = &*(data as *const QbFilterJob);
     let file = qb_filter_ffi::g_file_new_for_path(job.json_path.as_ptr());
     qb_filter_ffi::webkit_user_content_filter_store_save_from_file(
@@ -10387,8 +10387,8 @@ fn qb_url_is_local(u: &str) -> bool {
     ];
     if PAGES.iter().any(|p| u.starts_with(p)) { return true; }
     if let Ok(parsed) = url::Url::parse(u) {
-        return matches!(parsed.scheme(), "tauri" | "about" | "data" | "file" | "quark-archive")
-            || matches!(parsed.host_str(), Some("localhost") | Some("tauri.localhost") | Some("127.0.0.1") | Some("quark-archive.localhost"));
+        return matches!(parsed.scheme(), "tauri" | "about" | "data" | "file" | "taux-archive")
+            || matches!(parsed.host_str(), Some("localhost") | Some("tauri.localhost") | Some("127.0.0.1") | Some("taux-archive.localhost"));
     }
     false
 }
@@ -10419,7 +10419,7 @@ fn qb_attach_blocking_for_tab(app: &tauri::AppHandle, id: u32, ucm: webkit2gtk::
     };
     if !blocking { return; }
     if !cb_attached().lock().unwrap_or_else(|e| e.into_inner()).insert(id) { return; }
-    eprintln!(">>> QUARK_BLOCK: tab {} left a local page for a website, attaching content filter", id);
+    eprintln!(">>> TAUX_BLOCK: tab {} left a local page for a website, attaching content filter", id);
     attach_content_blocking(ucm, prefer_combined);
 }
 
@@ -10459,7 +10459,7 @@ fn attach_content_blocking(ucm: webkit2gtk::UserContentManager, prefer_combined:
         Ok(m) => m,
         Err(_) => {
             eprintln!(
-                ">>> QUARK_BLOCK: no easylist json found, content blocking off. Looked in: data dir {:?}, resources {:?}, exe dir {:?} (resource dir known: {})",
+                ">>> TAUX_BLOCK: no easylist json found, content blocking off. Looked in: data dir {:?}, resources {:?}, exe dir {:?} (resource dir known: {})",
                 dir, res_dir, exe_dir, QB_RESOURCE_DIR.get().is_some()
             );
             QB_FILTER.with(|rt| { let mut rt = rt.borrow_mut(); rt.unavailable = true; rt.pending.clear(); });
@@ -10482,7 +10482,7 @@ fn attach_content_blocking(ucm: webkit2gtk::UserContentManager, prefer_combined:
         return;
     };
 
-    eprintln!(">>> QUARK_BLOCK: loading filter {}", identifier);
+    eprintln!(">>> TAUX_BLOCK: loading filter {}", identifier);
     unsafe {
         let store = qb_filter_ffi::webkit_user_content_filter_store_new(c_store_dir.as_ptr());
         if store.is_null() { qb_filter_failed("creating filter store", std::ptr::null_mut()); return; }
@@ -10502,12 +10502,12 @@ fn disable_core_dumps() {
     }
     const RLIMIT_CORE: i32 = 4;
     if std::env::var_os("QB_ALLOW_COREDUMP").is_some() {
-        eprintln!(">>> QUARK_CRASH: core dumps allowed (QB_ALLOW_COREDUMP set)");
+        eprintln!(">>> TAUX_CRASH: core dumps allowed (QB_ALLOW_COREDUMP set)");
         return;
     }
     let zero = Rlimit { rlim_cur: 0, rlim_max: 0 };
     let rc = unsafe { setrlimit(RLIMIT_CORE, &zero) };
-    eprintln!(">>> QUARK_CRASH: core dumps disabled for browser and helpers (rc={})", rc);
+    eprintln!(">>> TAUX_CRASH: core dumps disabled for browser and helpers (rc={})", rc);
 }
 
 fn apply_malloc_tuning(db_path: &std::path::Path) {
@@ -10522,7 +10522,7 @@ fn apply_malloc_tuning(db_path: &std::path::Path) {
             .map(|v| v == "true")
             .unwrap_or(false);
     if disabled {
-        eprintln!(">>> QUARK_MALLOC: tuning disabled, using glibc defaults");
+        eprintln!(">>> TAUX_MALLOC: tuning disabled, using glibc defaults");
         return;
     }
     #[cfg(target_os = "linux")]
@@ -10537,7 +10537,7 @@ fn apply_malloc_tuning(db_path: &std::path::Path) {
                 .env("MALLOC_ARENA_MAX", "1")
                 .env("QB_MALLOC_APPLIED", "1")
                 .exec();
-            eprintln!(">>> QUARK_MALLOC: re-exec failed ({}), tuning helpers only", err);
+            eprintln!(">>> TAUX_MALLOC: re-exec failed ({}), tuning helpers only", err);
         }
     }
     std::env::set_var("MALLOC_MMAP_THRESHOLD_", "131072");
@@ -10546,7 +10546,7 @@ fn apply_malloc_tuning(db_path: &std::path::Path) {
     if std::env::var_os("TOKIO_WORKER_THREADS").is_none() {
         std::env::set_var("TOKIO_WORKER_THREADS", "2");
     }
-    eprintln!(">>> QUARK_MALLOC: pinned mmap/trim thresholds to 128KB, arena max to 1, tokio workers to 2");
+    eprintln!(">>> TAUX_MALLOC: pinned mmap/trim thresholds to 128KB, arena max to 1, tokio workers to 2");
 }
 
 async fn raise_chrome_overlay_now(app: &tauri::AppHandle) {
@@ -10624,7 +10624,7 @@ fn qb_data_dir() -> std::path::PathBuf {
         let exe_dir = std::env::current_exe().ok()
             .and_then(|p| p.parent().map(|d| d.to_path_buf()))
             .unwrap_or_else(|| std::path::PathBuf::from("."));
-        let has_db = exe_dir.join("quark_search.db").exists();
+        let has_db = exe_dir.join("taux_search.db").exists();
         let writable = {
             let probe = exe_dir.join(".qb_write_test");
             let ok = std::fs::OpenOptions::new().write(true).create(true).open(&probe).is_ok();
@@ -10632,14 +10632,14 @@ fn qb_data_dir() -> std::path::PathBuf {
             ok
         };
         if has_db || writable { return exe_dir; }
-        match dirs::data_dir().map(|d| d.join("quark-browser")) {
+        match dirs::data_dir().map(|d| d.join("taux")) {
             Some(d) if std::fs::create_dir_all(&d).is_ok() => d,
             _ => exe_dir,
         }
     }).clone()
 }
 
-const QB_APP_ID: &str = "quark";
+const QB_APP_ID: &str = "taux";
 
 #[cfg(webkit)]
 fn qb_register_desktop_entry() {
@@ -10653,7 +10653,7 @@ fn qb_register_desktop_entry() {
         .map(|p| p.to_string_lossy().into_owned())
         .unwrap_or_else(|| QB_APP_ID.to_string());
     let contents = format!(
-        "[Desktop Entry]\nType=Application\nName=Quark\nComment=Quark web browser\nExec=\"{}\" %U\nIcon={}\nTerminal=false\nCategories=Network;WebBrowser;\nStartupWMClass={}\nMimeType=x-scheme-handler/http;x-scheme-handler/https;text/html;\n",
+        "[Desktop Entry]\nType=Application\nName=TauX\nComment=TauX web browser\nExec=\"{}\" %U\nIcon={}\nTerminal=false\nCategories=Network;WebBrowser;\nStartupWMClass={}\nMimeType=x-scheme-handler/http;x-scheme-handler/https;text/html;\n",
         exe.display(), icon, QB_APP_ID
     );
     if std::fs::read_to_string(&path).map(|c| c == contents).unwrap_or(false) { return; }
@@ -10672,13 +10672,13 @@ fn qb_ensure_own_scope() {
     let err = std::process::Command::new("systemd-run")
         .args(["--user", "--scope", "--quiet", "--collect"])
         .arg(format!("--unit=app-{}-{}", QB_APP_ID, std::process::id()))
-        .arg(format!("--description=Quark"))
+        .arg(format!("--description=TauX"))
         .arg("--")
         .arg(&exe)
         .args(&args)
         .env("QB_SCOPED", "1")
         .exec();
-    eprintln!(">>> QUARK: systemd-run scope unavailable ({}), continuing unscoped", err);
+    eprintln!(">>> TAUX: systemd-run scope unavailable ({}), continuing unscoped", err);
 }
 
 fn qb_slim_system() -> sysinfo::System {
@@ -10753,8 +10753,8 @@ fn native_shortcut_id(vk: i32, mods: u32) -> Option<String> {
 fn install_native_shortcuts(app: tauri::AppHandle) {
     use tauri_runtime_cef::{KeyPhase, set_key_hook};
     let installed = set_key_hook(Box::new(move |label: &str, info| {
-        if std::env::var_os("QUARK_KEYDEBUG").is_some() {
-            eprintln!(">>> QUARK_KEY: phase={:?} label={} vk=0x{:X} mods={} repeat={} -> {:?}", info.phase, label, info.vk, info.mods, info.is_repeat, native_shortcut_id(info.vk, info.mods));
+        if std::env::var_os("TAUX_KEYDEBUG").is_some() {
+            eprintln!(">>> TAUX_KEY: phase={:?} label={} vk=0x{:X} mods={} repeat={} -> {:?}", info.phase, label, info.vk, info.mods, info.is_repeat, native_shortcut_id(info.vk, info.mods));
         }
         if label != "chrome" && label != VTABS_LABEL && !label.starts_with("tab-") { return false; }
         if info.phase == KeyPhase::RawKeyDown {
@@ -10774,7 +10774,7 @@ fn install_native_shortcuts(app: tauri::AppHandle) {
         });
         id != "escape"
     }));
-    eprintln!(">>> QUARK_SHORTCUTS: native key hook installed={}", installed);
+    eprintln!(">>> TAUX_SHORTCUTS: native key hook installed={}", installed);
 }
 
 #[derive(Clone, Serialize, serde::Deserialize)]
@@ -11246,7 +11246,7 @@ const QB_SITE_MENU_UI_JS: &str = r####"
   function render(d) {
     if (!card) return;
     card.replaceChildren();
-    card.append(el('div', { className: 'h', textContent: d.host || 'Quark page' }));
+    card.append(el('div', { className: 'h', textContent: d.host || 'TauX page' }));
 
     const sw = el('div', { className: 'sw' + (d.blocking ? ' on' : '') }, [el('i')]);
     sw.addEventListener('click', async () => {
@@ -11384,7 +11384,7 @@ const QB_SITE_MENU_UI_JS: &str = r####"
         const b3sw = el('div', { className: 'sw' + (block3 ? ' on' : '') }, [el('i')]);
         b3sw.addEventListener('click', async () => {
           try { await inv('set_block_third_party_cookies', { enabled: !block3 }); } catch (_) {}
-          note = 'Restart Quark to apply';
+          note = 'Restart TauX to apply';
           refresh();
         });
         ck.append(el('div', { className: 'row' }, [
@@ -11516,7 +11516,7 @@ let profile = init_instance_profile(&base);
             .filter(|(_, proc_)| proc_.parent().map(|p| p.as_u32() == main_pid).unwrap_or(false))
             .map(|(pid, _)| pid.as_u32())
             .collect();
-        qb_pid_dbg!(">>> QUARK_PID_DEBUG startup baseline children={:?}", baseline);
+        qb_pid_dbg!(">>> TAUX_PID_DEBUG startup baseline children={:?}", baseline);
         let _ = STARTUP_CHILD_PIDS.set(baseline);
         
         
@@ -11524,7 +11524,7 @@ let profile = init_instance_profile(&base);
 
     load_dotenv();
 
-    let db_path = effective_data_dir().join("quark_search.db");
+    let db_path = effective_data_dir().join("taux_search.db");
         eprintln!("DB path: {:?}", db_path);
 
     apply_malloc_tuning(&db_path);
@@ -11717,13 +11717,13 @@ let profile = init_instance_profile(&base);
             .command_line_arg("--renderer-process-limit", Some("1"))
             .command_line_arg("--process-per-site", None::<&str>);
         RENDERER_LIMIT.store(1, Ordering::SeqCst);
-        eprintln!(">>> QUARK_MEM: LITE profile, one shared renderer for all tabs");
+        eprintln!(">>> TAUX_MEM: LITE profile, one shared renderer for all tabs");
     } else if turbo && forced_limit.is_none() {
-        eprintln!(">>> QUARK_MEM: renderer limit is Unlimited (turbo profile)");
+        eprintln!(">>> TAUX_MEM: renderer limit is Unlimited (turbo profile)");
     } else if let Some(n) = forced_limit {
         cef = cef.command_line_arg("--renderer-process-limit", Some(n.to_string().as_str()));
         RENDERER_LIMIT.store(n, Ordering::SeqCst);
-        eprintln!(">>> QUARK_MEM: renderer limit forced to {} (QB_RENDERER_LIMIT)", n);
+        eprintln!(">>> TAUX_MEM: renderer limit forced to {} (QB_RENDERER_LIMIT)", n);
     } else if hybrid {
         let limit_hybrid = (renderer_limit.parse::<u32>().unwrap_or(6) + 2).to_string();
         cef = cef.command_line_arg("--renderer-process-limit", Some(limit_hybrid.as_str()));
@@ -11760,7 +11760,7 @@ let profile = init_instance_profile(&base);
         }
         _ => {}
     }
-    eprintln!(">>> QUARK_MEM: profile={} renderer_limit={} (shared renderers: {})",
+    eprintln!(">>> TAUX_MEM: profile={} renderer_limit={} (shared renderers: {})",
         mem_profile, renderer_limit, hybrid || !(hard_freeze_on || tab_priority_on));
     cef = cef.log_severity(tauri_runtime_cef::cef::LogSeverity::WARNING);
             if let Some(dir) = &profile {
@@ -11772,7 +11772,7 @@ let profile = init_instance_profile(&base);
      if std::env::var_os("QB_REMOTE_DEBUG").is_some() {
         cef = cef.command_line_arg("--remote-debugging-port", Some("9222"));
         cef = cef.command_line_arg("--remote-allow-origins", Some("*"));
-        eprintln!(">>> QUARK_DEBUG: remote debugging requested on 9222");
+        eprintln!(">>> TAUX_DEBUG: remote debugging requested on 9222");
     }
     let no_bfcache = mem_profile != "turbo";
     let mut disabled: Vec<&str> = Vec::new();
@@ -11812,7 +11812,7 @@ let profile = init_instance_profile(&base);
             }
         }
     })
-        .register_uri_scheme_protocol("quark-archive", |ctx, request| {
+        .register_uri_scheme_protocol("taux-archive", |ctx, request| {
 
             let app = ctx.app_handle();
             let path = request.uri().path();
@@ -12080,7 +12080,7 @@ tabs.iter()
                         };
 
                         for id in ids_to_suspend {
-                            eprintln!(">>> QUARK_MEM: suspending idle background local-page tab {}", id);
+                            eprintln!(">>> TAUX_MEM: suspending idle background local-page tab {}", id);
                             let state = app_handle_local.state::<TabState>();
                             let _ = suspend_tab(app_handle_local.clone(), state, id).await;
                             bg_since.remove(&id);
@@ -12160,7 +12160,7 @@ tabs.iter()
                                 .collect()
                         };
                         eprintln!(
-                            ">>> QUARK_PRIORITY: mode={} active_id={} tab_pids={:?} deprioritized_pids={:?}",
+                            ">>> TAUX_PRIORITY: mode={} active_id={} tab_pids={:?} deprioritized_pids={:?}",
                             mode, active_id, tab_pids, deprioritized_pids
                         );
 
@@ -12213,7 +12213,7 @@ tabs.iter()
                         let wall_gap_secs = now_wall.duration_since(last_wall).map(|d| d.as_secs()).unwrap_or(0);
                         last_wall = now_wall;
                         if wall_gap_secs >= SUSPEND_GAP_SECS {
-                            eprintln!(">>> QUARK_HEALTH_DEBUG wall clock gap {}s >= {}s - treating as resume from suspend, skipping this cycle", wall_gap_secs, SUSPEND_GAP_SECS);
+                            eprintln!(">>> TAUX_HEALTH_DEBUG wall clock gap {}s >= {}s - treating as resume from suspend, skipping this cycle", wall_gap_secs, SUSPEND_GAP_SECS);
                             let health = app_handle_health.state::<TabHealthState>();
                             let now = std::time::Instant::now();
                             {
@@ -12245,7 +12245,7 @@ tabs.iter()
                                     use webkit2gtk::WebContextExt;
                                     use webkit2gtk::WebsiteDataManagerExtManual;
                                     if let Some(data_manager) = ctx.website_data_manager() {
-                                        eprintln!(">>> QUARK_CACHE: clearing memory cache (low_memory_cache)");
+                                        eprintln!(">>> TAUX_CACHE: clearing memory cache (low_memory_cache)");
                                         data_manager.clear(
                                             webkit2gtk::WebsiteDataTypes::MEMORY_CACHE,
                                             webkit2gtk::glib::TimeSpan::from_seconds(0),
@@ -12269,7 +12269,7 @@ tabs.iter()
                                     use webkit2gtk::WebContextExt;
                                     use webkit2gtk::WebsiteDataManagerExtManual;
                                     if let Some(data_manager) = ctx.website_data_manager() {
-                                        eprintln!(">>> QUARK_CACHE: clearing disk cache (periodic)");
+                                        eprintln!(">>> TAUX_CACHE: clearing disk cache (periodic)");
                                         data_manager.clear(
                                             webkit2gtk::WebsiteDataTypes::DISK_CACHE,
                                             webkit2gtk::glib::TimeSpan::from_seconds(0),
@@ -12398,7 +12398,7 @@ let tab_pids: Vec<(u32, u32)> = watched.iter().filter_map(|(id, pid)| pid.map(|p
                                     .unwrap_or(true);
                                 if cooled {
                                     emergency_at.insert(vid, now);
-                                    eprintln!(">>> QUARK_MEMGUARD: tab {} at {}MB (system low={}) - {}",
+                                    eprintln!(">>> TAUX_MEMGUARD: tab {} at {}MB (system low={}) - {}",
                                         vid, vmb, avail_low, if vid == active_id || Some(vid) == split_peer { "restarting" } else { "suspending" });
                                     let msg = format!("Tab restarted - it was using {}MB and the computer was running low on memory", vmb);
                                     if vid != active_id && Some(vid) != split_peer {
@@ -12431,7 +12431,7 @@ let tab_pids: Vec<(u32, u32)> = watched.iter().filter_map(|(id, pid)| pid.map(|p
                             warned.retain(|id| *id != active_id || distressed.contains(id));
                             active_warned_at.retain(|id, _| *id != active_id || distressed.contains(id));
                             eprintln!(
-                                ">>> QUARK_HEALTH_DEBUG active_id={} hung_ids={:?} cpu_hog_ids={:?} mem_hog_ids={:?} warned_now={:?}",
+                                ">>> TAUX_HEALTH_DEBUG active_id={} hung_ids={:?} cpu_hog_ids={:?} mem_hog_ids={:?} warned_now={:?}",
                                 active_id, hung_ids, cpu_hog_ids, mem_hog_ids, warned
                             );
                             for hid in &hung_ids {
@@ -12441,7 +12441,7 @@ let tab_pids: Vec<(u32, u32)> = watched.iter().filter_map(|(id, pid)| pid.map(|p
                                     .map(|t| (t.url.chars().take(80).collect::<String>(), t.pid, t.loading))
                                     .unwrap_or_default();
                                 let cpu = pid.and_then(proc_cpu_ticks);
-                                eprintln!(">>> QUARK_HUNG_WHY tab={} url={} heartbeat_age={:?}s pid={:?} loading={} active={} proc_ticks={:?}",
+                                eprintln!(">>> TAUX_HUNG_WHY tab={} url={} heartbeat_age={:?}s pid={:?} loading={} active={} proc_ticks={:?}",
                                     hid, url, age, pid, loading, *hid == active_id, cpu);
                             }
                         }
@@ -12510,8 +12510,8 @@ let tab_pids: Vec<(u32, u32)> = watched.iter().filter_map(|(id, pid)| pid.map(|p
             app.handle().plugin(tauri_plugin_dialog::init())?;
 
             let mut window_builder = tauri::WindowBuilder::new(app, "main")
-                .window_classname("quark")
-                .title("Quark")
+                .window_classname("taux")
+                .title("TauX")
                 .maximized(true)
                 .decorations(false);
             match tauri::image::Image::from_bytes(include_bytes!("../icons/icon.png")) {
@@ -12520,10 +12520,10 @@ let tab_pids: Vec<(u32, u32)> = watched.iter().filter_map(|(id, pid)| pid.map(|p
             }
             let _window = window_builder.build()?;
             if let Ok(sz) = _window.inner_size() {
-                eprintln!(">>> QUARK_DEBUG: inner_size immediately after build() = {}x{}", sz.width, sz.height);
+                eprintln!(">>> TAUX_DEBUG: inner_size immediately after build() = {}x{}", sz.width, sz.height);
             }
             if let Ok(m) = _window.is_maximized() {
-                eprintln!(">>> QUARK_DEBUG: is_maximized immediately after build() = {}", m);
+                eprintln!(">>> TAUX_DEBUG: is_maximized immediately after build() = {}", m);
             }
 
             let app_handle = app.handle().clone();
@@ -12532,19 +12532,19 @@ tauri::async_runtime::spawn(async move {
     if let Some(win) = app_handle.get_window("main") {
 
         let mut last = win.inner_size().unwrap_or_default();
-        eprintln!(">>> QUARK_DEBUG: poll loop start, initial size = {}x{}", last.width, last.height);
+        eprintln!(">>> TAUX_DEBUG: poll loop start, initial size = {}x{}", last.width, last.height);
         for i in 0..40 {
             tokio::time::sleep(tokio::time::Duration::from_millis(50)).await;
             let cur = win.inner_size().unwrap_or_default();
             let is_max = win.is_maximized().unwrap_or(false);
-            eprintln!(">>> QUARK_DEBUG: poll[{}] size = {}x{} is_maximized = {}", i, cur.width, cur.height, is_max);
+            eprintln!(">>> TAUX_DEBUG: poll[{}] size = {}x{} is_maximized = {}", i, cur.width, cur.height, is_max);
             if cur == last && cur.width > 0 && cur.height > 0 {
-                eprintln!(">>> QUARK_DEBUG: poll loop stabilized at {}x{} after {} iterations", cur.width, cur.height, i);
+                eprintln!(">>> TAUX_DEBUG: poll loop stabilized at {}x{} after {} iterations", cur.width, cur.height, i);
                 if is_max {
                     if let Ok(pos) = win.inner_position() {
                         let known = app_handle.state::<KnownMaximizedBounds>();
                         *known.0.lock().unwrap() = Some((pos.x, pos.y, cur.width as i32, cur.height as i32));
-                        eprintln!(">>> QUARK_DEBUG: captured known-good maximized bounds = ({}, {}, {}, {})", pos.x, pos.y, cur.width, cur.height);
+                        eprintln!(">>> TAUX_DEBUG: captured known-good maximized bounds = ({}, {}, {}, {})", pos.x, pos.y, cur.width, cur.height);
                     }
                 }
                 break;
@@ -12568,7 +12568,7 @@ tauri::async_runtime::spawn(async move {
 
             let chrome_pid = discover_leaf_child_pid(&sys, main_pid, &pids_before, &std::collections::HashSet::new())
                 .map(resolve_tgid);
-            qb_pid_dbg!(">>> QUARK_PID_DEBUG chrome_pid discovered={:?}", chrome_pid);
+            qb_pid_dbg!(">>> TAUX_PID_DEBUG chrome_pid discovered={:?}", chrome_pid);
             if let Some(pid) = chrome_pid {
                 let _ = CHROME_WEBVIEW_PID.set(pid);
                 #[cfg(webkit)]
@@ -12777,7 +12777,7 @@ tauri::async_runtime::spawn(async move {
 });
 }
             if let tauri::WindowEvent::Focused(f) = event {
-                eprintln!(">>> QUARK_FOCUS: window Focused({})", f);
+                eprintln!(">>> TAUX_FOCUS: window Focused({})", f);
             }
             if let tauri::WindowEvent::Focused(true) = event {
                 handle_window_focused(&app2, 0);
@@ -13018,7 +13018,7 @@ Ok(())
                 hard_unfreeze_all(app_handle, "app exit (final)");
             }
             if let tauri::RunEvent::ExitRequested { .. } = event {
-                eprintln!(">>> QUARK_EXIT: ExitRequested fired");
+                eprintln!(">>> TAUX_EXIT: ExitRequested fired");
                 hard_unfreeze_all(app_handle, "app exiting");
                 save_current_session(app_handle);
 
@@ -13031,7 +13031,7 @@ Ok(())
                         |row| row.get::<_, String>(0),
                     ).optional().ok().flatten().map(|v| v == "true").unwrap_or(false)
                 };
-                eprintln!(">>> QUARK_EXIT: clear_enabled = {}", clear_enabled);
+                eprintln!(">>> TAUX_EXIT: clear_enabled = {}", clear_enabled);
 
                 if clear_enabled {
                     #[cfg(webkit)]
@@ -13040,7 +13040,7 @@ Ok(())
                         let ctx_opt = cached.inner().0.lock().unwrap().as_ref().map(|w| w.0.clone());
 
                         if let Some(ctx) = ctx_opt {
-                            eprintln!(">>> QUARK_EXIT: using cached WebContext");
+                            eprintln!(">>> TAUX_EXIT: using cached WebContext");
                             use webkit2gtk::WebContextExt;
                             use webkit2gtk::WebsiteDataManagerExtManual;
 
@@ -13048,18 +13048,18 @@ Ok(())
                             let done_clone = done.clone();
 
                             if let Some(data_manager) = ctx.website_data_manager() {
-                                eprintln!(">>> QUARK_EXIT: calling data_manager.clear");
+                                eprintln!(">>> TAUX_EXIT: calling data_manager.clear");
                                 data_manager.clear(
                                     webkit2gtk::WebsiteDataTypes::ALL,
                                     webkit2gtk::glib::TimeSpan::from_seconds(0),
                                     None::<&webkit2gtk::gio::Cancellable>,
                                     move |_| {
-                                        eprintln!(">>> QUARK_EXIT: clear callback fired");
+                                        eprintln!(">>> TAUX_EXIT: clear callback fired");
                                         done_clone.store(true, Ordering::SeqCst);
                                     },
                                 );
                             } else {
-                                eprintln!(">>> QUARK_EXIT: no website_data_manager found on cached context");
+                                eprintln!(">>> TAUX_EXIT: no website_data_manager found on cached context");
                                 done.store(true, Ordering::SeqCst);
                             }
 
@@ -13070,9 +13070,9 @@ Ok(())
                                 while gtk::glib::MainContext::default().iteration(false) {}
                                 std::thread::sleep(std::time::Duration::from_millis(10));
                             }
-                            eprintln!(">>> QUARK_EXIT: done = {}, elapsed = {:?}", done.load(Ordering::SeqCst), start.elapsed());
+                            eprintln!(">>> TAUX_EXIT: done = {}, elapsed = {:?}", done.load(Ordering::SeqCst), start.elapsed());
                         } else {
-                            eprintln!(">>> QUARK_EXIT: no cached WebContext available");
+                            eprintln!(">>> TAUX_EXIT: no cached WebContext available");
                         }
                     }
                 }

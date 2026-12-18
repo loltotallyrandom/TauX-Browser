@@ -2,7 +2,7 @@
 // every 15 seconds by calling malloc_trim(0).
 //
 // Build:  gcc -shared -fPIC -O2 -o libqbtrim.so qbtrim.c -lpthread
-// Use:    LD_PRELOAD=$PWD/libqbtrim.so ./quark
+// Use:    LD_PRELOAD=$PWD/libqbtrim.so ./taux
 
 #include <malloc.h>
 #include <pthread.h>

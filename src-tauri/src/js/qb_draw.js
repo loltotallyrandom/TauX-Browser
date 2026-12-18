@@ -1,4 +1,4 @@
-/* Quark drawing overlay.
+/* TauX drawing overlay.
  * Alt+P toggles it. Pure JavaScript: no IPC, no capability entries needed.
  * Ink is stored in page coordinates, so it scrolls with the page. Nothing is created until you press Alt+P.
  * Keys while drawing: P pen, H highlighter, E eraser, V interact with the page, 1/2/3 size,

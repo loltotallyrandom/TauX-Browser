@@ -1,4 +1,4 @@
-// Quark shield (page side). Injected at document start into every tab, main world.
+// TauX shield (page side). Injected at document start into every tab, main world.
 //  1. Element hiding: rules come from the Rust engine over Tauri IPC (no filter data lives in the page).
 //  2. YouTube: strip ad data out of the player response *before* the player reads it, instead of blocking
 //     requests or hiding ad UI. Detection looks for ad slots that loaded but never played, so removing the
@@ -11,7 +11,7 @@
   if ((proto !== 'http:' && proto !== 'https:') || host === 'localhost' || host === '127.0.0.1' || host.endsWith('.localhost')) return;
   try { Object.defineProperty(window, '__qbShield', { value: true }); } catch (_) { window.__qbShield = true; }
 
-  const dbg = (...a) => { if (window.__qbShieldDebug) console.info('[quark-shield]', ...a); };
+  const dbg = (...a) => { if (window.__qbShieldDebug) console.info('[taux-shield]', ...a); };
 
   // ---------------------------------------------------------------- IPC
   const ipc = () =>
