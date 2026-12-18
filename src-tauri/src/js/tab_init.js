@@ -780,7 +780,7 @@ try { window.__TAURI__.core.invoke('log_chrome_js_error', { message: 'tab_init r
                 let __qbGlobalTrustedPolicy = null;
                 if (window.trustedTypes && window.trustedTypes.createPolicy) {
                     try {
-                        __qbGlobalTrustedPolicy = trustedTypes.createPolicy('quark-browser-global', { createHTML: (html) => html });
+                        __qbGlobalTrustedPolicy = trustedTypes.createPolicy('taux-global', { createHTML: (html) => html });
                     } catch (e1) {
                         try { __qbGlobalTrustedPolicy = trustedTypes.createPolicy('default', { createHTML: (html) => html }); }
                         catch (e2) { __qbGlobalTrustedPolicy = null; }
@@ -1047,7 +1047,7 @@ try { window.__TAURI__.core.invoke('log_chrome_js_error', { message: 'tab_init r
                                 configurable: true
                             });
                             window.__qbCookieBlockApplied = true;
-                            console.warn('[QuarkShield] Blocked third-party cookies for', location.href);
+                            console.warn('[TauXShield] Blocked third-party cookies for', location.href);
                         } catch (e) {
                             window.__qbCookieBlockError = e.message;
                         }
@@ -1919,7 +1919,7 @@ if (window.top === window.self && !window.__qbSnap) {
                     let __qbSidebarPolicy = null;
                     if (window.trustedTypes && window.trustedTypes.createPolicy) {
                         try {
-                            __qbSidebarPolicy = trustedTypes.createPolicy('quark-browser-sidebar', { createHTML: (html) => html });
+                            __qbSidebarPolicy = trustedTypes.createPolicy('taux-sidebar', { createHTML: (html) => html });
                         } catch (e1) {
                             try { __qbSidebarPolicy = trustedTypes.createPolicy('default', { createHTML: (html) => html }); }
                             catch (e2) { __qbSidebarPolicy = null; }
@@ -4824,7 +4824,7 @@ controls.style.cssText = "display: flex; align-items: center; gap: 8px; flex-shr
   } catch (e) {}
 })();
 
-// Quark: in-page replacement for native <select> popups (the native popup fails to show/stays dismissed in CEF).
+// TauX: in-page replacement for native <select> popups (the native popup fails to show/stays dismissed in CEF).
 (function () {
   try {
     if (location.protocol === 'tauri:' || /(^|\.)tauri\.localhost$|^localhost$/.test(location.hostname)) return;

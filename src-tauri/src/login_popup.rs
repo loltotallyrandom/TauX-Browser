@@ -288,7 +288,6 @@ fn flush_pending_candidate(
         msg.username,
         msg.password,
     ) {
-        dlog!(">>> TAUX_POPUP_PW: stage_password_for_save_impl failed: {}", e);
     }
 }
 
@@ -349,13 +348,11 @@ pub fn install(opener: &WebView, app_handle: tauri::AppHandle) {
         content_manager.register_script_message_handler("qbPwBridge");
         content_manager.connect_script_message_received(Some("qbPwBridge"), move |_ucm, js_result| {
             let Some(payload) = js_result.js_value().map(|v| v.to_string()) else {
-                dlog!(">>> TAUX_POPUP_PW: could not read bridge payload");
                 return;
             };
             let msg: BridgeMsg = match serde_json::from_str(&payload) {
                 Ok(m) => m,
                 Err(e) => {
-                    dlog!(">>> TAUX_POPUP_PW: bad JSON payload ({}): {}", e, payload);
                     return;
                 }
             };
@@ -384,15 +381,11 @@ pub fn install(opener: &WebView, app_handle: tauri::AppHandle) {
             let app_handle_for_request = app_handle.clone();
             content_manager.register_script_message_handler("qbPwRequest");
             content_manager.connect_script_message_received(Some("qbPwRequest"), move |_ucm, js_result| {
-                dlog!(">>> TAUX_POPUP_PW_DEBUG: qbPwRequest message received");
                 let Some(origin) = js_result.js_value().map(|v| v.to_string()) else {
-                    dlog!(">>> TAUX_POPUP_PW: could not read qbPwRequest payload");
                     return;
                 };
-                dlog!(">>> TAUX_POPUP_PW_DEBUG: qbPwRequest origin={}", origin);
                 let creds = crate::get_passwords_for_origin_impl(&app_handle_for_request, &origin)
                     .unwrap_or_default();
-                dlog!(">>> TAUX_POPUP_PW_DEBUG: found {} saved credential(s) for origin", creds.len());
                 let json = serde_json::to_string(&creds).unwrap_or_else(|_| "[]".to_string());
                 let escaped = serde_json::to_string(&json).unwrap_or_else(|_| "\"[]\"".to_string());
                 popup_for_request.evaluate_javascript(
@@ -402,9 +395,7 @@ pub fn install(opener: &WebView, app_handle: tauri::AppHandle) {
                     None::<&webkit2gtk::gio::Cancellable>,
                     |result| {
                         if let Err(e) = result {
-                            dlog!(">>> TAUX_POPUP_PW_DEBUG: evaluate_javascript callback failed: {}", e);
                         } else {
-                            dlog!(">>> TAUX_POPUP_PW_DEBUG: evaluate_javascript callback succeeded");
                         }
                     },
                 );

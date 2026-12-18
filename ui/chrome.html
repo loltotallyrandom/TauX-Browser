@@ -326,7 +326,7 @@ document.addEventListener('click', (e) => {
 let __qbHtmlPolicy = null;
 if (window.trustedTypes && window.trustedTypes.createPolicy) {
   try {
-    __qbHtmlPolicy = trustedTypes.createPolicy('quark-browser-chrome', { createHTML: (html) => html });
+    __qbHtmlPolicy = trustedTypes.createPolicy('taux-chrome', { createHTML: (html) => html });
   } catch (e1) {
     try {
       __qbHtmlPolicy = trustedTypes.createPolicy('default', { createHTML: (html) => html });
@@ -732,7 +732,7 @@ if (closeBtn && shortcutModalEl) {
     };
 
   } catch (e) {
-    console.error('[QuarkBrowser] Find bar / toasts build failed:', e);
+    console.error('[TauX] Find bar / toasts build failed:', e);
     try { window.__TAURI__.core.invoke('log_chrome_js_error', { message: String(e && e.stack || e) }); } catch (_) {}
   }
  }
@@ -1536,7 +1536,7 @@ const chrome = document.createElement("div");
   };
 
   } catch (e) {
-    console.error('[QuarkBrowser] Navbar/shadow-host build failed:', e);
+    console.error('[TauX] Navbar/shadow-host build failed:', e);
     try { window.__TAURI__.core.invoke('log_chrome_js_error', { message: String(e && e.stack || e) }); } catch (_) {}
   }
 

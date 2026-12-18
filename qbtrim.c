@@ -1,4 +1,4 @@
-// libqbtrim.so - LD_PRELOAD helper for Quark's CEF renderer.
+// libqbtrim.so - LD_PRELOAD helper for TauX's CEF renderer.
 // glibc keeps freed memory in the renderer's [heap]; this periodically
 // returns it to the OS with malloc_trim(0). Only active in --type=renderer.
 // Build: gcc -shared -fPIC -O2 -o libqbtrim.so qbtrim.c -lpthread
