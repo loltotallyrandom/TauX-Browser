@@ -1,3 +1,18 @@
+Home page
+<img width="1366" height="733" alt="image" src="https://github.com/user-attachments/assets/22162557-6f78-4fdc-9448-d065a57ca77b" />
+Settings
+<img width="1366" height="733" alt="image" src="https://github.com/user-attachments/assets/ed3a5f37-994b-44d6-91f8-7a51d5f96924" />
+Search page
+<img width="1366" height="733" alt="image" src="https://github.com/user-attachments/assets/bd510e56-9b6c-4076-baac-71a48022d243" />
+Browser usage overview (fullscreen)
+<img width="1366" height="733" alt="image" src="https://github.com/user-attachments/assets/3437ada5-4c01-49d4-bfba-19c39c21382e" />
+Resizable and interactive floating tabs with their settings open (there may be bugs in floating tabs)
+<img width="1366" height="733" alt="image" src="https://github.com/user-attachments/assets/13065996-70c6-4386-b799-df4b14c03f3a" />
+Drawing tool
+<img width="1366" height="733" alt="image" src="https://github.com/user-attachments/assets/cf6cd32d-2186-49aa-b550-e801e8fed181" />
+
+
+
 # TauX
 
 A desktop web browser built with Tauri v2 and Rust, using Chromium (CEF) as the engine. Linux only for now.
