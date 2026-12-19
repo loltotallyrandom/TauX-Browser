@@ -1204,7 +1204,6 @@ tabLoading(box, 'Loading videos...');
 
             try {
                 const savedPath = await window.__TAURI__.core.invoke('download_image', { url: src, filename: title });
-                console.log('Image saved to', savedPath);
                 btn.textContent = 'Saved ✓';
                 btn.title = savedPath;
             } catch (e) {

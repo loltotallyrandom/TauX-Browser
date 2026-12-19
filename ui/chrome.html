@@ -2726,7 +2726,6 @@ window.__qbListTabs = async function () {
 };
 window.__qbSuspendTabNow = function (id) {
   return tauri.invoke('suspend_tab', { id }).then(() => {
-    console.log('[qb] suspend_tab(' + id + ') sent - call __qbListTabs() to confirm');
   });
 };
 
@@ -2770,7 +2769,6 @@ function qbFlipSwap(sib, moveFn) {
 }
 
 function qbFlipMulti(els, moveFn) {
-  console.log('[qb-tab-arrow] qbFlipMulti start, els:', els);
   const firstRects = els.map((e) => e.getBoundingClientRect());
   moveFn();
 
@@ -2779,7 +2777,6 @@ function qbFlipMulti(els, moveFn) {
     const first = firstRects[i];
     const last = e.getBoundingClientRect();
     const dx = first.left - last.left;
-    console.log('[qb-tab-arrow] element', i, 'dx =', dx, 'first.left =', first.left, 'last.left =', last.left);
     if (!dx) return;
     moved.push(e);
     e.style.setProperty('transition', 'none', 'important');
@@ -2787,7 +2784,6 @@ function qbFlipMulti(els, moveFn) {
   });
 
   if (!moved.length) {
-    console.log('[qb-tab-arrow] nothing moved (dx was 0 for every element) - nothing to animate');
     return Promise.resolve();
   }
 
@@ -2798,7 +2794,6 @@ function qbFlipMulti(els, moveFn) {
       requestAnimationFrame(() => {
         e.style.removeProperty('transition');
         e.style.setProperty('transform', 'translateX(0)', 'important');
-        console.log('[qb-tab-arrow] animating to final position:', e);
         let settled = false;
         const finish = () => {
           if (settled) return;
@@ -2809,7 +2804,6 @@ function qbFlipMulti(els, moveFn) {
         };
         const onEnd = (ev) => {
           if (ev.propertyName !== 'transform') return;
-          console.log('[qb-tab-arrow] transitionend fired for', e);
           finish();
         };
         e.addEventListener('transitionend', onEnd);
@@ -3268,28 +3262,21 @@ window.__qbSplit = null;
 })();
 
 window.__qbMoveActiveTabByArrowKey = function(direction) {
-  console.log('[qb-tab-arrow] shortcut fired, direction =', direction);
   const searchRoot = window.__qbShadowRoot || document;
   const el = searchRoot.querySelector('.qb-tab.qb-tab-active');
-  console.log('[qb-tab-arrow] searchRoot =', searchRoot, 'active tab el =', el);
   if (!el) {
-    console.log('[qb-tab-arrow] no active tab element found - aborting');
     return;
   }
 
   if (el.classList.contains('qb-tab-pinned')) {
-    console.log('[qb-tab-arrow] active tab is pinned - aborting');
     return;
   }
 
   const sib = direction === 'left' ? el.previousElementSibling : el.nextElementSibling;
-  console.log('[qb-tab-arrow] sibling in', direction, 'direction =', sib);
   if (!sib || !sib.classList || !sib.classList.contains('qb-tab')) {
-    console.log('[qb-tab-arrow] no eligible sibling tab - aborting (already at the end?)');
     return;
   }
   if (sib.classList.contains('qb-tab-pinned')) {
-    console.log('[qb-tab-arrow] sibling is pinned - aborting');
     return;
   }
 
@@ -3306,7 +3293,6 @@ window.__qbMoveActiveTabByArrowKey = function(direction) {
     .map((t) => Number(t.getAttribute('data-tab-id')));
 
   animationDone.then(() => {
-    console.log('[reorder_tabs] sending order (keyboard):', order);
     tauri.invoke('reorder_tabs', { order }).catch((err) => {
       console.error('[reorder_tabs] failed:', err);
     });
@@ -3315,7 +3301,6 @@ window.__qbMoveActiveTabByArrowKey = function(direction) {
 
 window.addEventListener('keydown', (e) => {
   if (e.code === 'ArrowLeft' || e.code === 'ArrowRight') {
-    console.log('[qb-tab-arrow] arrow keydown seen, ctrlKey =', e.ctrlKey, 'altKey =', e.altKey, 'shiftKey =', e.shiftKey, 'metaKey =', e.metaKey);
   }
   if (!e.ctrlKey || e.altKey || e.shiftKey || e.metaKey) return;
   if (e.code !== 'ArrowLeft' && e.code !== 'ArrowRight') return;
@@ -3639,7 +3624,6 @@ window.__qbInitTabDrag = function(el, tabId) {
         window.__qbHandoffTornDrag(tabId, e);
       } else {
         const order = qbCollectTabOrder(el.parentNode);
-        console.log('[reorder_tabs] sending order:', order);
         tauri.invoke('reorder_tabs', { order }).catch((err) => {
           console.error('[reorder_tabs] failed:', err);
         });
@@ -4802,12 +4786,9 @@ if (!t.pinned) el.appendChild(textNode);
 
       qbHideRecentSearches();
       inp.blur();
-      console.log('[qb-input] about to invoke navigate with', url);
       tauri.invoke('navigate', { url }).then(() => {
-        console.log('[qb-input] navigate invoke resolved');
         if (window.__qbRefreshTabs) window.__qbRefreshTabs();
       }).catch((err) => {
-        console.log('[qb-input] navigate invoke rejected', err);
         tauri.invoke('trigger_error_screen', {});
       });
     }

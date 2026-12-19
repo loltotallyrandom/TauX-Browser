@@ -743,7 +743,6 @@ try { window.__TAURI__.core.invoke('log_chrome_js_error', { message: 'tab_init r
                                 qbDot.style.cssText = 'position:fixed;left:' + (x-6) + 'px;top:' + (y-6) + 'px;width:12px;height:12px;border-radius:50%;background:red;z-index:2147483647;pointer-events:none;';
                                 document.documentElement.appendChild(qbDot);
                                 setTimeout(function(){ qbDot.remove(); }, 1500);
-                                console.log('bubble click', x, y, window.innerWidth, window.innerHeight, el && el.tagName, el && el.className);
                                 qbBSetHover(el, x, y);
                                 qbBMouse('pointerdown', el, x, y, window.PointerEvent);
                                 qbBMouse('mousedown', el, x, y);
@@ -769,7 +768,6 @@ try { window.__TAURI__.core.invoke('log_chrome_js_error', { message: 'tab_init r
                 // Debug logging is off by default: it cost an IPC call in every frame of every page load.
                 // Set window.__QB_DEBUG = true (e.g. from the devtools console) to turn it back on.
                 if (window.__QB_DEBUG) {
-                    console.log('[QB_DEBUG] init script running, top=' + (window.top === window.self) + ' url=' + location.href);
                     if (window.__TAURI__ && window.__TAURI__.core) {
                         window.__TAURI__.core.invoke('log_chrome_js_error', {
                             message: 'init script running, top=' + (window.top === window.self) + ' url=' + location.href
@@ -979,28 +977,21 @@ try { window.__TAURI__.core.invoke('log_chrome_js_error', { message: 'tab_init r
                 })();
 
                 (function() {
-                    if (window.top !== window.self) { console.log('[QB_DEBUG] download listener skipped: not top document'); return; }
-                    console.log('[QB_DEBUG] download click listener attached, __TAURI__ present=' + (typeof window.__TAURI__ !== 'undefined'));
+                    if (window.top !== window.self) {  return; }
                     document.addEventListener('click', (e) => {
-                        console.log('[QB_DEBUG] click captured on', e.target && e.target.tagName, 'defaultPrevented=' + e.defaultPrevented, 'button=' + e.button);
-                        if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) { console.log('[QB_DEBUG] click ignored (modifier/button/defaultPrevented)'); return; }
+                        if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) {  return; }
                         const a = e.target && e.target.closest && e.target.closest('a[download]');
-                        if (!a || !a.href) { console.log('[QB_DEBUG] no a[download] ancestor found for click target'); return; }
-                        console.log('[QB_DEBUG] matched a[download], href=' + a.href + ' download-attr=' + JSON.stringify(a.getAttribute('download')));
+                        if (!a || !a.href) {  return; }
                         let url;
-                        try { url = new URL(a.href, location.href); } catch (err) { console.log('[QB_DEBUG] URL parse failed: ' + err); return; }
-                        if (url.protocol !== 'http:' && url.protocol !== 'https:') { console.log('[QB_DEBUG] skipping non-http(s) protocol: ' + url.protocol); return; }
-                        console.log('[QB_DEBUG] calling preventDefault + invoke(download_url) for ' + url.href);
+                        try { url = new URL(a.href, location.href); } catch (err) {  return; }
+                        if (url.protocol !== 'http:' && url.protocol !== 'https:') {  return; }
                         e.preventDefault();
                         window.__TAURI__.core.invoke('download_url', {
                             url: url.href,
                             suggestedName: a.getAttribute('download') || null,
                         }).then(() => {
-                            console.log('[QB_DEBUG] invoke(download_url) resolved OK');
                         }).catch((err) => {
-                            console.log('[QB_DEBUG] invoke(download_url) REJECTED: ' + (err && err.message || err));
                             window.__TAURI__.core.invoke('log_chrome_js_error', { message: 'download_url failed: ' + (err && err.message || err) }).catch((e2) => {
-                                console.log('[QB_DEBUG] even log_chrome_js_error invoke failed: ' + (e2 && e2.message || e2));
                             });
                         });
                     }, true);
@@ -1329,20 +1320,16 @@ if (window.top === window.self && !window.__qbSnap) {
 
                     let qbLastPromptAt = 0;
                     function qbMaybePrompt(pw) {
-                        console.log('[QB_PW_DEBUG] qbMaybePrompt called, pw.value length=' + (pw.value || '').length);
                         const password = pw.value;
-                        if (!password) { console.log('[QB_PW_DEBUG] bailing: empty password'); return; }
+                        if (!password) {  return; }
                         const now = Date.now();
-                        if (now - qbLastPromptAt < 1500) { console.log('[QB_PW_DEBUG] bailing: debounced'); return; }
+                        if (now - qbLastPromptAt < 1500) {  return; }
                         qbLastPromptAt = now;
                         const userField = qbFindUserField(pw);
                         const username = (userField && userField.value) ? userField.value : qbLastSeenUsername;
                         const origin = qbOrigin();
-                        console.log('[QB_PW_DEBUG] origin=' + origin + ' username=' + username);
-                        if (!window.__TAURI__ || !window.__TAURI__.core) { console.log('[QB_PW_DEBUG] bailing: no __TAURI__.core'); return; }
-                        console.log('[QB_PW_DEBUG] invoking stage_password_for_save');
+                        if (!window.__TAURI__ || !window.__TAURI__.core) {  return; }
                         window.__TAURI__.core.invoke('stage_password_for_save', { origin, username, password }).then(() => {
-                            console.log('[QB_PW_DEBUG] stage_password_for_save resolved OK');
                         }).catch(err => {
                             console.error('[QB_PW_DEBUG] stage_password_for_save FAILED:', err);
                             try {
@@ -1359,11 +1346,9 @@ if (window.top === window.self && !window.__qbSnap) {
                         document.querySelectorAll('input[type="password"]').forEach(pw => {
                             if (pw.__qbHooked) return;
                             pw.__qbHooked = true;
-                            console.log('[QB_PW_DEBUG] hooked a password field', pw);
 
                             pw.addEventListener('keydown', (e) => {
                                 if (e.key === 'Enter') {
-                                    console.log('[QB_PW_DEBUG] Enter keydown on password field');
                                     qbMaybePrompt(pw);
                                 }
                             });
@@ -1376,12 +1361,10 @@ if (window.top === window.self && !window.__qbSnap) {
                             });
 
                             const form = pw.form;
-                            if (!form) { console.log('[QB_PW_DEBUG] password field has no owning <form> - submit-event trigger will never fire for it'); return; }
+                            if (!form) {  return; }
                             if (form.__qbHooked) return;
                             form.__qbHooked = true;
-                            console.log('[QB_PW_DEBUG] hooked a form containing a password field', form);
                             form.addEventListener('submit', () => {
-                                console.log('[QB_PW_DEBUG] form submit event fired');
                                 qbMaybePrompt(pw);
                             });
                         });
@@ -1405,11 +1388,9 @@ if (window.top === window.self && !window.__qbSnap) {
                     }).observe(document.documentElement, { childList: true, subtree: true });
 
                     window.addEventListener('pagehide', () => {
-                        console.log('[QB_PW_DEBUG] pagehide fired, qbLastSeenPassword present=' + !!qbLastSeenPassword);
                         if (!qbLastSeenPassword) return;
                         if (!window.__TAURI__ || !window.__TAURI__.core) return;
                         const origin = qbOrigin();
-                        console.log('[QB_PW_DEBUG] pagehide fallback invoking stage_password_for_save for origin=' + origin);
                         window.__TAURI__.core.invoke('stage_password_for_save', {
                             origin,
                             username: qbLastSeenUsername,
@@ -1541,7 +1522,6 @@ if (window.top === window.self && !window.__qbSnap) {
                     }
 
                     async function qbMaybeShowFillDropdown(field) {
-                        console.log('[QB_PW_DEBUG] qbMaybeShowFillDropdown called for <input type=' + field.type + '>, has __TAURI__=' + !!(window.__TAURI__ && window.__TAURI__.core));
                         if (!window.__TAURI__ || !window.__TAURI__.core) return;
                         const pwField = field.type === 'password'
                             ? field
@@ -1551,11 +1531,9 @@ if (window.top === window.self && !window.__qbSnap) {
                             : field;
                         try {
                             const saved = await window.__TAURI__.core.invoke('get_passwords_for_origin', { origin: qbOrigin() });
-                            console.log('[QB_PW_DEBUG] get_passwords_for_origin returned ' + (saved ? saved.length : 'null') + ' entries for origin=' + qbOrigin());
                             if (!saved || !saved.length) { qbRemoveFillDropdown(); return; }
                             await Promise.race([qbEnsureDmSans(), new Promise(function (r) { setTimeout(r, 250); })]);
                             qbShowFillDropdown(field, pwField, userField, saved);
-                            console.log('[QB_PW_DEBUG] dropdown shown with ' + saved.length + ' entries');
                         } catch (e) { console.error('[QB_PW_DEBUG] qbMaybeShowFillDropdown threw:', e); qbRemoveFillDropdown(); }
                     }
 
@@ -1566,8 +1544,7 @@ if (window.top === window.self && !window.__qbSnap) {
                         const scope = t.form || document;
                         const hasPw = t.type === 'password' || !!scope.querySelector('input[type="password"]');
                         const looksLikeUsername = qbLooksLikeUsernameField(t);
-                        console.log('[QB_PW_DEBUG] focusin on <input type=' + t.type + ' name=' + t.name + ' id=' + t.id + ' autocomplete=' + t.autocomplete + '>, hasPw=' + hasPw + ' looksLikeUsername=' + looksLikeUsername);
-                        if (!hasPw && !looksLikeUsername) { console.log('[QB_PW_DEBUG] not treating as login field, ignoring'); return; }
+                        if (!hasPw && !looksLikeUsername) {  return; }
                         qbMaybeShowFillDropdown(t);
                     });
 
@@ -1580,7 +1557,6 @@ if (window.top === window.self && !window.__qbSnap) {
                         const scope = t.form || document;
                         const hasPw = t.type === 'password' || !!scope.querySelector('input[type="password"]');
                         const looksLikeUsername = qbLooksLikeUsernameField(t);
-                        console.log('[QB_PW_DEBUG] activeElement poll caught <input type=' + t.type + ' name=' + t.name + ' id=' + t.id + '>, hasPw=' + hasPw + ' looksLikeUsername=' + looksLikeUsername);
                         if (!hasPw && !looksLikeUsername) return;
                         qbMaybeShowFillDropdown(t);
                     };
@@ -4019,7 +3995,6 @@ controls.style.cssText = "display: flex; align-items: center; gap: 8px; flex-shr
                         okBtn.addEventListener('click', dismiss);
 
                         closeBtn.addEventListener('click', () => {
-                            console.log('[QB_CLOSE_DEBUG] Close tab clicked, invoking close_active_tab');
                             if (window.__TAURI__ && window.__TAURI__.core) {
                                 const start = Date.now();
                                 const timeoutWarn = qbNativeSetTimeout2(() => {
@@ -4032,7 +4007,6 @@ controls.style.cssText = "display: flex; align-items: center; gap: 8px; flex-shr
                                 }, 5000);
                                 window.__TAURI__.core.invoke('close_active_tab').then(() => {
                                     clearTimeout(timeoutWarn);
-                                    console.log('[QB_CLOSE_DEBUG] close_active_tab resolved after ' + (Date.now() - start) + 'ms');
                                 }).catch((err) => {
                                     clearTimeout(timeoutWarn);
                                     console.error('[QB_CLOSE_DEBUG] close_active_tab REJECTED after ' + (Date.now() - start) + 'ms:', err);

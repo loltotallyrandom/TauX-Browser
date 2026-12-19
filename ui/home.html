@@ -563,13 +563,11 @@ loadSavedWallpaper();
 
 // Save after picking
 document.getElementById('image-menu-btn').addEventListener('click', async () => {
-    console.log("clicked, invoking...");
     try {
         const dataUrl = await window.__TAURI__.core.invoke('pick_and_load_wallpaper');
         if (dataUrl) {
             applyWallpaper(dataUrl);
            await window.__TAURI__.core.invoke('save_setting', { key: 'wallpaper_home', value: dataUrl });
-          console.log("wallpaper saved, length:", dataUrl.length);
         }
     } catch (err) {
         console.error("Wallpaper failed:", err);
