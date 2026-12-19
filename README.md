@@ -6,6 +6,10 @@ A desktop web browser built with Tauri v2 and Rust, using Chromium (CEF) as the 
 
 Early alpha. So expect rough edges and bugs. Maintained by a one person, so issue replies may be slow.
 
+## Download
+
+Linux (x86_64, Debian/Ubuntu): get the latest `.deb` from the [Releases page](https://github.com/loltotallyrandom/TauX-browser/releases).
+
 ## Building from source
 
 You need Rust, the Tauri v2 CLI (`cargo install tauri-cli --version "^2"`), and the usual Linux build dependencies for Tauri.
