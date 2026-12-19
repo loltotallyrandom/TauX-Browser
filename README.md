@@ -1,10 +1,10 @@
 # TauX
 
-A desktop web browser built with Tauri v2 and Rust, using Chromium (CEF) as the engine.
+A desktop web browser built with Tauri v2 and Rust, using Chromium (CEF) as the engine. Linux only for now.
 
 ## Status
 
-Early alpha. It is used daily by its developer, but expect rough edges and bugs. Maintained by one person, so issue replies may be slow.
+Early alpha. So expect rough edges and bugs. Maintained by only by me, so issue replies may be slow.
 
 ## Building from source
 
@@ -38,9 +38,9 @@ The default profile keeps site isolation on. The "lite" profile uses less memory
 
 ## Known issues
 
-- Windows support is newer and less tested than Linux.
-- Some sites that only offer H.264 video may not play.
-- Ad blocking is sometimes detected by YouTube.
+- Likely contains some UI quirks or light bugs
+- Some sites that only offer H.264 video will likely not play.
+- Ad blocking may be detected by YouTube.
 
 ## License
 
