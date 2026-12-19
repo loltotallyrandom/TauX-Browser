@@ -4,7 +4,7 @@ A desktop web browser built with Tauri v2 and Rust, using Chromium (CEF) as the 
 
 ## Status
 
-Early alpha. So expect rough edges and bugs. Maintained by only by me, so issue replies may be slow.
+Early alpha. So expect rough edges and bugs. Maintained by a one person, so issue replies may be slow.
 
 ## Building from source
 
@@ -20,17 +20,24 @@ The first build downloads CEF and compiles all dependencies, so it takes a while
 Chromium's sandbox needs its helper to be root-owned. After each build:
 
 ```
-sudo chown root:root src-tauri/target/release/chrome-sandbox
-sudo chmod 4755 src-tauri/target/release/chrome-sandbox
+sudo chown root:root target/release/chrome-sandbox
+sudo chmod 4755 target/release/chrome-sandbox
 ```
 
 Do not use `--no-sandbox` as a workaround.
 
-Then run `src-tauri/target/release/taux`.
+Then run `./target/release/taux`. All of these commands run from the `src-tauri` folder.
+
+For the memory trimming helper (optional), build it from the repository root and copy it next to the binary:
+
+    gcc -shared -fPIC -O2 -o libqbtrim.so qbtrim.c -lpthread
+    cp libqbtrim.so src-tauri/target/release/
+
+Without it the browser works, and renderers just aren't trimmed.
 
 ## AI chat (optional)
 
-The AI chat needs your own OpenRouter API key. Copy `src-tauri/.env.example` to `src-tauri/.env` and fill it in. Without a key, the rest of the browser works as normal.
+The AI chat needs your own OpenRouter API key. Copy `src-tauri/.env.example` to `src-tauri/.env` and fill it in. For an installed copy, put the `.env` file next to the `taux` binary. Without a key, the rest of the browser works as normal.
 
 ## Memory profiles
 
@@ -44,4 +51,8 @@ The default profile keeps site isolation on. The "lite" profile uses less memory
 
 ## License
 
-MIT. See LICENSE. This project bundles or depends on Chromium Embedded Framework and other third-party software under their own licenses.
+MIT. See LICENSE. Third-party software is listed in THIRD_PARTY_NOTICES.md.
+
+## Security
+
+To report a vulnerability, use the "Report a vulnerability" button under this repository's Security tab. Please don't open a public issue for security problems.
